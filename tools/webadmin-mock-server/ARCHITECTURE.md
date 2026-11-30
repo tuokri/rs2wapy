@@ -26,15 +26,26 @@ snapshot = server.debug.snapshot()
 
 `server.debug` is the typed control-plane boundary for simulating external
 gameplay events. It currently provides `add_player(PlayerSeed(...))`, which
-simulates a post-seed player join. Future debug-panel controls and
+adds an account and optionally its initial connection, and idempotent
+`connect_player(account_id)`/`disconnect_player(account_id)` controls.
+Unknown accounts are rejected. Future debug-panel controls and
 WebAdmin-compatible route handlers must share the same state/domain operations.
+
+The legacy `player_id` field is the persistent account dictionary key, not
+the connection ID. Each actual connect allocates a fresh integer connection ID
+and increments its generation; the protocol action key includes both and the
+wire unique ID. Disconnect clears the active ID/key without removing the
+account or seeded statistics. Snapshots preserve the connection view from
+their capture time, and independent factories do not share counters/state.
+Duplicate account keys and equivalent human UE3 IDs are rejected so parser
+identity cannot depend on display names or row positions.
 
 ## Compatibility boundary
 
 `/ServerAdmin/` implements plaintext login and authenticated-root redirects;
 `/ServerAdmin/logout` implements logout with the remembered/session-only
 distinction below. `/ServerAdmin/current` renders seeded game/rule and scoreboard
-reads; Players remains an explicit Jinja `501` feature stub. Compatibility
+reads; `/ServerAdmin/current/players` renders player-management reads. Compatibility
 routes use strict slash matching; `/ServerAdmin/current/` is not an alias for
 `/ServerAdmin/current`. Authenticated missing routes render the observed
 full-HTML `404` shape. An unimplemented mock route is not evidence that the
@@ -121,6 +132,32 @@ Any non-empty action remains an explicit `501`, including notes saves and
 campaign reset. No gameplay, score calculation, or write handler is simulated.
 Root parser tests exercise the real response parser directly without
 constructing the unfinished async adapter or contacting Steam.
+
+## Players reads
+
+`current.py` also renders `compat/players.jinja`, sharing blank-preserving form
+parsing and the common response shell. Connected human rows preserve captured
+column order, sortable-link state, per-row `__PlayerId_N`/`__PlayerKey_N`/
+`__PlayerName_N` controls, action selections, and the empty variant. Bots are
+excluded from this management table, but remain on Current. In-game Admin
+protection removes kick/sessionban/banid choices. Membership changes the
+make/cancel choice, while the verified tracked profile omits Tracking On;
+unverified Tracking Off behavior is not invented.
+
+Explicit Steam/UE3 IDs are kept separate from connection IDs. Existing debug
+EGS markers remain private seed/runtime identity; the compatibility projection
+formats their synthetic numeric suffix as hex. That projection is deliberately
+mock-only. The legacy Steam ID column uses an optional display override, or a
+numeric account value; blank values are supported. None of these fields, keys,
+IP addresses, or player names are added to operational events.
+
+Action menus are wire-shape evidence, not implementation claims: non-empty
+direct actions return `501`, and `/current/players/data` remains unregistered
+until the moderation slice. Debug edit/remove/move draft controls are unchanged.
+Root parser tests stub only Steam enrichment and use explicit client models for
+key matching because the WIP model name accessor expects `Player Name` while
+the captured heading is `Player name`; the mock must not alter the wire heading
+to conceal that unrelated client gap.
 
 ## Logging boundary
 

@@ -38,6 +38,7 @@ from webadmin_mock_server.auth import authentication_response
 from webadmin_mock_server.auth import get_session
 from webadmin_mock_server.auth import logout_response
 from webadmin_mock_server.current import current_response
+from webadmin_mock_server.current import players_response
 from webadmin_mock_server.generators import PlayerIdentityKind
 from webadmin_mock_server.generators import bot_name
 from webadmin_mock_server.generators import generate_player_id
@@ -86,21 +87,6 @@ def _record_response(
     state: MockState = request.app.ctx.mock_state
     state.record_request(request.path, request.method, response.status, started_at)
     return response
-
-
-def _not_implemented(request: Request, endpoint_id: str) -> HTTPResponse:
-    """Return a clear non-compatibility response for a selected route stub."""
-    started_at = monotonic()
-    response = render_page(
-        "compat/not_implemented.jinja",
-        title="WebAdmin route not implemented",
-        page_uri=page_uri(request.path),
-        admin_name=get_session(request).username or "",
-        status=501,
-        endpoint_id=endpoint_id,
-        request_method=request.method,
-    )
-    return _record_response(request, response, started_at)
 
 
 def _form_value(request: Request, name: str) -> str:
@@ -282,8 +268,8 @@ def create_mock_server(
         strict_slashes=True,
     )
     async def current_players(request: Request) -> HTTPResponse:
-        """Stub the documented Current Players route family."""
-        return _not_implemented(request, "players")
+        started_at = monotonic()
+        return _record_response(request, players_response(request), started_at)
 
     if enable_debug_panel:
         app.static(

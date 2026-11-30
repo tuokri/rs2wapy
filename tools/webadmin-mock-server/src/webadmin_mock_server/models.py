@@ -43,6 +43,13 @@ from webadmin_mock_server.logging import logger
 PlayerIdentityKind = Literal["steam", "egs"]
 
 
+def _unique_id_identity(value: str) -> int | str:
+    try:
+        return int(value, 16)
+    except ValueError:
+        return value.casefold()
+
+
 @dataclass(frozen=True, slots=True)
 class AdminSeed:
     """Immutable WebAdmin credentials, separate from in-game player identities."""
@@ -96,7 +103,7 @@ class RememberedLogin:
 
 @dataclass(frozen=True, slots=True)
 class PlayerSeed:
-    """Immutable input used to create one live player for a new mock server."""
+    """Immutable account/roster input; player_id is the legacy name for the account key."""
 
     player_id: str
     unique_id: str
@@ -114,6 +121,10 @@ class PlayerSeed:
     ping: int = 0
     packet_loss: str = ""
     is_spectator: bool | None = None
+    ip_address: str = "192.0.2.1"
+    steam_id: str | None = None
+    is_member: bool = False
+    is_tracked: bool = False
 
 
 @dataclass(slots=True)
@@ -136,6 +147,36 @@ class Player:
     ping: int = 0
     packet_loss: str = ""
     is_spectator: bool | None = None
+    ip_address: str = "192.0.2.1"
+    steam_id: str | None = None
+    is_member: bool = False
+    is_tracked: bool = False
+    connection_id: int | None = None
+    connection_generation: int = 0
+
+    @property
+    def webadmin_unique_id(self) -> str:
+        if self.identity_kind == "egs" and self.unique_id.startswith("mock-egs-"):
+            synthetic_id = self.unique_id.removeprefix("mock-egs-")
+            if synthetic_id.isdecimal():
+                return f"0x{int(synthetic_id):016X}"
+        return self.unique_id
+
+    @property
+    def community_id(self) -> str:
+        if self.steam_id is not None:
+            return self.steam_id
+        return (
+            self.player_id
+            if self.player_id.isascii() and self.player_id.isdecimal()
+            else ""
+        )
+
+    @property
+    def player_key(self) -> str:
+        if not self.connected or self.connection_id is None:
+            return ""
+        return f"{self.connection_id}_{self.webadmin_unique_id}_{self.connection_generation}"
 
     @property
     def team_index(self) -> int | None:
@@ -169,6 +210,10 @@ class Player:
             ping=seed.ping,
             packet_loss=seed.packet_loss,
             is_spectator=seed.is_spectator,
+            ip_address=seed.ip_address,
+            steam_id=seed.steam_id,
+            is_member=seed.is_member,
+            is_tracked=seed.is_tracked,
         )
 
 
@@ -261,9 +306,10 @@ class MockState:
         self.teams = seed.teams
         if len({team.index for team in self.teams}) != len(self.teams):
             raise ValueError("duplicate team indexes")
-        self.players = {
-            player.player_id: Player.from_seed(player) for player in seed.players
-        }
+        self.players: dict[str, Player] = {}
+        self._next_connection_id = 1
+        for player in seed.players:
+            self._insert_player(player)
         self.admins = {admin.username: admin for admin in seed.admins}
         self.sessions = {
             session.session_id: Session.from_seed(session) for session in seed.sessions
@@ -376,8 +422,7 @@ class MockState:
             RequestRecord(path, method, status, round(duration_ms, 2))
         )
 
-    def add_player(self, seed: PlayerSeed) -> None:
-        """Add one externally joined player to the current runtime state."""
+    def _insert_player(self, seed: PlayerSeed) -> None:
         if not seed.player_id.strip():
             raise ValueError("Player ID is required")
         if not seed.unique_id.strip():
@@ -388,12 +433,57 @@ class MockState:
             raise ValueError("Player team is required")
         if seed.player_id in self.players:
             raise ValueError("A player with that player ID already exists")
-        self.players[seed.player_id] = Player.from_seed(seed)
+        player = Player.from_seed(seed)
+        if not player.is_bot and any(
+            not existing.is_bot
+            and _unique_id_identity(existing.webadmin_unique_id)
+            == _unique_id_identity(player.webadmin_unique_id)
+            for existing in self.players.values()
+        ):
+            raise ValueError("A player with that unique ID already exists")
+        self.players[seed.player_id] = player
+        if player.connected:
+            self._open_connection(player)
+
+    def _open_connection(self, player: Player) -> None:
+        player.connection_id = self._next_connection_id
+        self._next_connection_id += 1
+        player.connection_generation += 1
+        player.connected = True
+
+    def add_player(self, seed: PlayerSeed) -> None:
+        """Add an account and optionally its initial connection to runtime state."""
+        self._insert_player(seed)
         logger.bind(actor=None).info(
             "control-plane player added: players={}, connected={}, bot={}",
             len(self.players),
             seed.connected,
             seed.is_bot,
+        )
+
+    def connect_player(self, account_id: str) -> None:
+        player = self.players.get(account_id)
+        if player is None:
+            raise ValueError("unknown player account")
+        if player.connected:
+            return
+        self._open_connection(player)
+        logger.bind(actor=None).info(
+            "control-plane player connected: connected_players={}",
+            sum(player.connected for player in self.players.values()),
+        )
+
+    def disconnect_player(self, account_id: str) -> None:
+        player = self.players.get(account_id)
+        if player is None:
+            raise ValueError("unknown player account")
+        if not player.connected:
+            return
+        player.connected = False
+        player.connection_id = None
+        logger.bind(actor=None).info(
+            "control-plane player disconnected: connected_players={}",
+            sum(player.connected for player in self.players.values()),
         )
 
 
@@ -410,6 +500,14 @@ class MockDebugController:
     def add_player(self, player: PlayerSeed) -> None:
         """Simulate a player joining after the mock server has been seeded."""
         self._state.add_player(player)
+
+    def connect_player(self, account_id: str) -> None:
+        """Connect a known account, preserving an existing active connection."""
+        self._state.connect_player(account_id)
+
+    def disconnect_player(self, account_id: str) -> None:
+        """Disconnect a known account without deleting its identity or seeded stats."""
+        self._state.disconnect_player(account_id)
 
 
 @dataclass(frozen=True, slots=True)

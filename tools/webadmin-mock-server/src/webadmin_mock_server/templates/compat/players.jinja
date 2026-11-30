@@ -1,0 +1,80 @@
+{#
+Copyright (c) 2026 Tuomo Kriikkula
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+#}
+{% extends "compat/base.jinja" %}
+{% block content %}
+<div id="content">
+  <fieldset><legend>Players</legend></fieldset>
+  <form method="post" action="{{ webadmin_base_path }}current/players">
+    <input type="hidden" name="action" id="action" value="" />
+    <input type="hidden" name="playerid" id="playerid" value="" />
+    <input type="hidden" name="playerkey" id="playerkey" value="" />
+    <input type="hidden" name="__PlayerName" id="__PlayerName" value="" />
+    <input type="hidden" name="__Submitter" id="__Submitter" value="" />
+  </form>
+  <table id="players" class="grid">
+    <thead>
+      <tr>
+        <th>&#160;</th>
+        <th><a href="{{ webadmin_base_path }}current/players?sortby=name&amp;reverse={{ 'true' if sortby == 'name' and not reverse else '' }}" class="sortable {{ 'sorted' if sortby == 'name' else '' }}">Player name</a></th>
+        <th><a href="{{ webadmin_base_path }}current/players?sortby=ping&amp;reverse={{ 'true' if sortby == 'ping' and not reverse else '' }}" class="sortable {{ 'sorted' if sortby == 'ping' else '' }}">Ping</a></th>
+        <th>IP</th>
+        <th title="The unique ID for this game account.">Unique ID</th>
+        <th title="The Steam community ID.">Steam ID</th>
+        <th>Admin</th><th title="Spectator">Spec.</th><th>Member</th><th>Tracked</th><th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for player in players %}
+      {% set index = loop.index0 %}
+      <tr class="{{ loop.cycle('even', 'odd') }}">
+        <td style="background: {{ team_colors[player.team_index] }}; color: {{ team_colors[player.team_index] }};">{{ player.team_index if player.team_index is not none else '' }}&#160;</td>
+        <td nowrap="nowrap">{{ player.name }}</td>
+        <td nowrap="nowrap" class="right">{{ player.ping }}</td>
+        <td nowrap="nowrap">{{ player.ip_address }}</td>
+        <td nowrap="nowrap">{{ player.webadmin_unique_id }}</td>
+        <td nowrap="nowrap" class="center">{% if player.community_id %}<a style="a:link" href="http://steamcommunity.com/profiles/{{ player.community_id }}/" target="_blank">{{ player.community_id }}</a>{% endif %}</td>
+        <td nowrap="nowrap" class="center">{{ "Yes" if player.is_admin else "No" }}</td>
+        <td nowrap="nowrap" class="center">{{ "Yes" if player.spectator else "No" }}</td>
+        <td nowrap="nowrap" class="center">{{ "Yes" if player.is_member else "No" }}</td>
+        <td nowrap="nowrap" class="center">{{ "Yes" if player.is_tracked else "No" }}</td>
+        <td nowrap="nowrap">
+          <div>
+            <input type="hidden" name="__PlayerId_{{ index }}" id="__PlayerId_{{ index }}" value="{{ player.connection_id }}" />
+            <input type="hidden" name="__PlayerKey_{{ index }}" id="__PlayerKey_{{ index }}" value="{{ player.player_key }}" />
+            <input type="hidden" name="__PlayerName_{{ index }}" id="__PlayerName_{{ index }}" value="{{ player.name }}" />
+            <select name="__Action_{{ index }}" id="__Action_{{ index }}">
+              <option value=""></option>
+              {% for action, label in actions[player.player_id] %}
+              <option value="{{ action }}">{{ label }}</option>
+              {% endfor %}
+            </select>
+            <button type="button" name="PlayerActionGo" id="PlayerActionGo_{{ index }}" value="{{ index }}">go</button>
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="11" class="center"><em>There are no players</em></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

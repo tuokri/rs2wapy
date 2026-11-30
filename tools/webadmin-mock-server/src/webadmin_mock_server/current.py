@@ -40,6 +40,21 @@ PLAYER_COLUMNS = (
     ("ping", "Ping"),
 )
 TEAM_COLORS = {0: "#E54927", 1: "#50A0F0", None: "transparent"}
+PLAYER_ACTIONS = (
+    ("kick", "Kick"),
+    ("sessionban", "Session Ban"),
+    ("banid", "Ban Unique ID"),
+    ("kickfromrole", "Kick from Role"),
+    ("mutevoice", "Mute Voice"),
+    ("unmutevoice", "Unmute Voice"),
+    ("attachalias", "Attach Alias"),
+    ("attachnote", "Attach Note"),
+    ("whisper", "Whisper"),
+    ("swapteam", "Swap Team"),
+    ("enabletracking", "Tracking On"),
+    ("makemember", "Make Member"),
+    ("cancelmembership", "Cancel Membership"),
+)
 
 
 def _value(request: Request, name: str, default: str = "") -> str:
@@ -64,17 +79,23 @@ def _sort_value(player: Player, key: str) -> str | int | float:
     return getattr(player, key)
 
 
+def _unimplemented_action(
+    request: Request, path: str, endpoint_id: str
+) -> HTTPResponse:
+    return render_page(
+        "compat/not_implemented.jinja",
+        title="WebAdmin route not implemented",
+        page_uri=path,
+        admin_name=get_session(request).username or "",
+        endpoint_id=endpoint_id,
+        request_method=request.method,
+        status=501,
+    )
+
+
 def current_response(request: Request) -> HTTPResponse:
     if _value(request, "action"):
-        return render_page(
-            "compat/not_implemented.jinja",
-            title="WebAdmin route not implemented",
-            page_uri="/current",
-            admin_name=get_session(request).username or "",
-            endpoint_id="current-action",
-            request_method=request.method,
-            status=501,
-        )
+        return _unimplemented_action(request, "/current", "current-action")
     state: MockState = request.app.ctx.mock_state
     sortby = _value(request, "sortby", "score").lower()
     if sortby not in {key for key, _label in PLAYER_COLUMNS}:
@@ -106,6 +127,47 @@ def current_response(request: Request) -> HTTPResponse:
             for team in state.teams
         },
         columns=PLAYER_COLUMNS,
+        team_colors=TEAM_COLORS,
+        sortby=sortby,
+        reverse=reverse,
+    )
+
+
+def _player_actions(player: Player) -> tuple[tuple[str, str], ...]:
+    excluded = set()
+    if player.is_admin:
+        excluded.update(("kick", "sessionban", "banid"))
+    if player.is_tracked:
+        excluded.add("enabletracking")
+    excluded.add("makemember" if player.is_member else "cancelmembership")
+    return tuple(action for action in PLAYER_ACTIONS if action[0] not in excluded)
+
+
+def players_response(request: Request) -> HTTPResponse:
+    if _value(request, "action"):
+        return _unimplemented_action(request, "/current/players", "players-action")
+    state: MockState = request.app.ctx.mock_state
+    sortby = _value(request, "sortby", "name").lower()
+    if sortby not in ("name", "ping"):
+        sortby = "name"
+    reverse = _value(request, "reverse").lower() == "true"
+    players = sorted(
+        (
+            player
+            for player in state.players.values()
+            if player.connected and not player.is_bot
+        ),
+        key=lambda player: _sort_value(player, sortby),
+        reverse=reverse,
+    )
+    return render_page(
+        "compat/players.jinja",
+        title="Players",
+        page_uri="/current/players",
+        description="Manage the players currently on the server.",
+        admin_name=get_session(request).username or "",
+        players=players,
+        actions={player.player_id: _player_actions(player) for player in players},
         team_colors=TEAM_COLORS,
         sortby=sortby,
         reverse=reverse,

@@ -26,8 +26,8 @@ uv run webadmin-mock-server --debug-panel --reload
 ## Compatibility foundation
 
 The root redirects to `/ServerAdmin/` with HTTP 302. The landing route supports
-plaintext login; Current renders seeded game/scoreboard data, while Players
-remains an explicit HTTP 501 stub after authentication. Anonymous WebAdmin
+plaintext login; Current and Players render seeded read-only data after
+authentication. Anonymous WebAdmin
 requests return the login page with HTTP 200,
 including unknown routes. Authenticated missing routes render the legacy full
 HTML 404 shape, including the documented `/current/` trailing-slash error.
@@ -92,6 +92,47 @@ Scores, K/D ratios, and remaining time are explicit values, not calculated
 gameplay. No clock advancement changes them. Notes-save, campaign-reset, and
 other action submissions still return an explicit 501 without changing state.
 The preserved forms do not imply those writes are supported.
+
+## Players and connections
+
+`/ServerAdmin/current/players` renders the captured player-table headings,
+team/status cells, hidden identity controls, action selectors, and empty state.
+`PlayerSeed` additionally accepts `ip_address`, an optional `steam_id` display
+override, `is_member`, and `is_tracked`. The default IP is a synthetic TEST-NET
+address. An explicit empty `steam_id` preserves the documented blank-ID cell.
+The legacy Steam ID column can display an EGS-like numeric account value;
+that does not make it a real Steam identity.
+
+The original `PlayerSeed.player_id` remains the persistent **account key**.
+Runtime `connection_id` is a separate integer assigned on connect. `player_key`
+combines that connection ID, the wire unique ID, and a per-account connection
+generation. The row-control suffix is only the current row index: sorting must
+not change the connection identity or associate it with another same-name player.
+
+```python
+server.debug.disconnect_player("player-1")
+server.debug.connect_player("player-1")
+player = server.debug.snapshot().players[0]
+```
+
+These controls are idempotent and reject unknown accounts. Disconnecting
+removes the player from Current/Players reads and clears the active ID/key,
+but retains the account, flags, and seeded statistics. Reconnecting assigns
+a fresh ID/key. No remove/team draft buttons are implemented by these methods.
+Duplicate account keys and equivalent human unique IDs are rejected; duplicate
+display names remain valid.
+
+Only connected human players appear on Players; bots still appear on Current.
+For the debug generator's explicit `mock-egs-N` markers, the wire unique ID is
+a synthetic hexadecimal projection of `N`, not a claim about real EGS allocation.
+Explicitly supplied UE3 IDs retain their text. Use valid UE3 hex IDs when
+exercising the real client's identity parser.
+
+Players defaults to ascending name order and also supports ping sorting through
+query/form fields, preserving blank/reverse semantics. Action menus reflect
+admin protection and seeded member/tracking flags; they do not execute actions.
+Direct action submissions remain explicit 501s. `/current/players/data` remains
+unimplemented (authenticated 404), rather than fabricating moderation results.
 
 ## Authentication
 

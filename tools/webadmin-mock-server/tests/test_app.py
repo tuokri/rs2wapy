@@ -50,18 +50,16 @@ def test_mock_server_enables_sanic_access_logging(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("path", "endpoint_id"),
-    (("/ServerAdmin/current/players", "players"),),
-)
-async def test_selected_webadmin_routes_are_explicit_not_implemented(
-    path: str, endpoint_id: str, authenticated_server: MockTestServer
+async def test_player_write_actions_are_explicit_not_implemented(
+    authenticated_server: MockTestServer,
 ) -> None:
-    _, response = await authenticated_server.client.post(path)
+    _, response = await authenticated_server.client.post(
+        "/ServerAdmin/current/players", data={"action": "kick"}
+    )
 
     assert response.status == 501
     assert response.content_type == "text/html"
-    assert endpoint_id in response.text
+    assert "players-action" in response.text
     assert "not implemented" in response.text
 
 
@@ -263,8 +261,8 @@ async def test_request_inspector_uses_paths_without_query_data(
     _, debug_response = await authenticated_debug_server.client.get(
         "/__debug__/players"
     )
-    _, stub_response = await authenticated_debug_server.client.get(
-        "/ServerAdmin/current/players"
+    _, stub_response = await authenticated_debug_server.client.post(
+        "/ServerAdmin/current/players", data={"action": "kick"}
     )
     _, route_response = await authenticated_debug_server.client.get(
         "/ServerAdmin/current?credential=private"
