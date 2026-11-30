@@ -26,14 +26,11 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
-from jinja2 import Environment
-from jinja2 import FileSystemLoader
-from jinja2 import select_autoescape
 from sanic import Request
 from sanic import Sanic
+from sanic.exceptions import NotFound
 from sanic.response import HTTPResponse
 from sanic.response import html
-from sanic.response import redirect
 
 from webadmin_mock_server.generators import PlayerIdentityKind
 from webadmin_mock_server.generators import bot_name
@@ -45,19 +42,18 @@ from webadmin_mock_server.models import MockSeed
 from webadmin_mock_server.models import MockServer
 from webadmin_mock_server.models import MockState
 from webadmin_mock_server.models import PlayerSeed
+from webadmin_mock_server.responses import WEBADMIN_BASE_PATH
+from webadmin_mock_server.responses import Message
+from webadmin_mock_server.responses import is_webadmin_path
+from webadmin_mock_server.responses import page_uri
+from webadmin_mock_server.responses import redirect_response
+from webadmin_mock_server.responses import render_page
+from webadmin_mock_server.responses import render_template
 
 PACKAGE_DIRECTORY = Path(__file__).resolve().parent
 TEMPLATES_DIRECTORY = PACKAGE_DIRECTORY / "templates"
 STATIC_DIRECTORY = PACKAGE_DIRECTORY / "static"
-WEBADMIN_BASE_PATH = "/ServerAdmin/"
 DEBUG_BASE_PATH = "/__debug__/"
-
-_templates = Environment(
-    loader=FileSystemLoader(TEMPLATES_DIRECTORY),
-    autoescape=select_autoescape(("html", "xml", "jinja")),
-    trim_blocks=True,
-    lstrip_blocks=True,
-)
 
 
 def _render(
@@ -68,8 +64,10 @@ def _render(
     **template_values: object,
 ) -> HTTPResponse:
     """Render one Jinja template with the expected HTML content type."""
-    template = _templates.get_template(template_name)
-    return html(template.render(**(context or {}), **template_values), status=status)
+    return html(
+        render_template(template_name, **(context or {}), **template_values),
+        status=status,
+    )
 
 
 def _record_response(
@@ -86,8 +84,10 @@ def _record_response(
 def _not_implemented(request: Request, endpoint_id: str) -> HTTPResponse:
     """Return a clear non-compatibility response for a selected route stub."""
     started_at = monotonic()
-    response = _render(
+    response = render_page(
         "compat/not_implemented.jinja",
+        title="WebAdmin route not implemented",
+        page_uri=page_uri(request.path),
         status=501,
         endpoint_id=endpoint_id,
         request_method=request.method,
@@ -195,28 +195,53 @@ def create_mock_server(
     app.config.ACCESS_LOG = True
     app.ctx.mock_state = state
 
+    @app.exception(NotFound)
+    def webadmin_not_found(request: Request, _error: NotFound) -> HTTPResponse | None:
+        if not is_webadmin_path(request.path):
+            # Sanic's default-error fallback requires this None return to be synchronous.
+            return None
+        started_at = monotonic()
+        response = render_page(
+            "compat/error.jinja",
+            title="Error 404 - Page not found",
+            page_uri=page_uri(request.path),
+            messages=(Message("The requested page was not found.", "error"),),
+            status=404,
+        )
+        return _record_response(request, response, started_at)
+
     @app.get("/")
     async def root_redirect(_request: Request) -> HTTPResponse:
         """Provide only the documented path redirect as transport plumbing."""
-        return redirect(WEBADMIN_BASE_PATH, status=302)
+        return redirect_response(WEBADMIN_BASE_PATH)
 
-    @app.route(WEBADMIN_BASE_PATH, methods=("GET", "POST"))
+    @app.route(WEBADMIN_BASE_PATH, methods=("GET", "POST"), strict_slashes=True)
     async def app_root(request: Request) -> HTTPResponse:
         """Stub the WebAdmin landing and login route."""
         return _not_implemented(request, "app-root")
 
-    @app.route(f"{WEBADMIN_BASE_PATH}current", methods=("GET", "POST"))
+    @app.route(
+        f"{WEBADMIN_BASE_PATH}current", methods=("GET", "POST"), strict_slashes=True
+    )
     async def current(request: Request) -> HTTPResponse:
         """Stub the documented Current route family."""
         return _not_implemented(request, "current")
 
-    @app.route(f"{WEBADMIN_BASE_PATH}current/players", methods=("GET", "POST"))
+    @app.route(
+        f"{WEBADMIN_BASE_PATH}current/players",
+        methods=("GET", "POST"),
+        strict_slashes=True,
+    )
     async def current_players(request: Request) -> HTTPResponse:
         """Stub the documented Current Players route family."""
         return _not_implemented(request, "players")
 
     if enable_debug_panel:
-        app.static(f"{DEBUG_BASE_PATH}static", str(STATIC_DIRECTORY / "debug"), name="debug-static")
+        app.static(
+            f"{DEBUG_BASE_PATH}static",
+            str(STATIC_DIRECTORY / "debug"),
+            name="debug-static",
+        )
 
         @app.get(DEBUG_BASE_PATH)
         async def debug_dashboard(request: Request) -> HTTPResponse:
@@ -231,21 +256,27 @@ def create_mock_server(
         async def debug_players(request: Request) -> HTTPResponse:
             """Render seeded players and available debug controls."""
             started_at = monotonic()
-            response = _render("debug/players.jinja", context=_debug_context(request, "players"))
+            response = _render(
+                "debug/players.jinja", context=_debug_context(request, "players")
+            )
             return _record_response(request, response, started_at)
 
         @app.get(f"{DEBUG_BASE_PATH}state")
         async def debug_state(request: Request) -> HTTPResponse:
             """Render a safe projection of the currently modelled runtime state."""
             started_at = monotonic()
-            response = _render("debug/state.jinja", context=_debug_context(request, "state"))
+            response = _render(
+                "debug/state.jinja", context=_debug_context(request, "state")
+            )
             return _record_response(request, response, started_at)
 
         @app.get(f"{DEBUG_BASE_PATH}requests")
         async def debug_requests(request: Request) -> HTTPResponse:
             """Render bounded sanitized request metadata."""
             started_at = monotonic()
-            response = _render("debug/requests.jinja", context=_debug_context(request, "requests"))
+            response = _render(
+                "debug/requests.jinja", context=_debug_context(request, "requests")
+            )
             return _record_response(request, response, started_at)
 
         @app.post(f"{DEBUG_BASE_PATH}actions/<action_name:str>")

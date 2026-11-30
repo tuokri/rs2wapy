@@ -23,6 +23,26 @@ the server when its source changes:
 uv run webadmin-mock-server --debug-panel --reload
 ```
 
+## Compatibility foundation
+
+The root redirects to `/ServerAdmin/` with HTTP 302. The landing, Current,
+and Players routes remain explicit HTTP 501 stubs; login and sessions are
+not implemented yet. Missing WebAdmin routes render the legacy full HTML
+404 shape, including the documented `/current/` trailing-slash error.
+This does not imply that every missing mock route is absent on the real server.
+
+`webadmin_mock_server.responses` provides shared page/message rendering,
+HTML/XML response helpers, redirects, and the `<request><messages>` CDATA
+envelope. Compatibility responses use the captured `text/html` or `text/xml`
+content type without an added charset, the build-7258 Server header, and
+`Connection: Close`. Bodies use the normalized evidence's UTF-8 convention.
+Rendering escapes dynamic text and does not load RS2 assets or remote fonts.
+The page shell preserves common DOM IDs with minimal original markup/navigation,
+not a browser-perfect reproduction.
+
+The debug panel and non-WebAdmin errors retain their existing Sanic behavior.
+XML helpers do not enable any data or action endpoints on their own.
+
 ## Debug panel design
 
 The optional debug panel is a dark-only, CSS-only modern reinterpretation of

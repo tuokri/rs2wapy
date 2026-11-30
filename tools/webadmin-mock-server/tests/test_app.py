@@ -64,7 +64,7 @@ async def test_selected_webadmin_routes_are_explicit_not_implemented(
     _, response = await mock_server.client.post(path)
 
     assert response.status == 501
-    assert response.content_type == "text/html; charset=utf-8"
+    assert response.content_type == "text/html"
     assert endpoint_id in response.text
     assert "not implemented" in response.text
 

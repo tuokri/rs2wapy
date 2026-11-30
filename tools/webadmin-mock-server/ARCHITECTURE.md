@@ -21,10 +21,25 @@ WebAdmin-compatible route handlers must share the same state/domain operations.
 ## Compatibility boundary
 
 The only selected compatibility families are `/ServerAdmin/`,
-`/ServerAdmin/current`, and `/ServerAdmin/current/players`. They render a
-generic Jinja `501` page and perform no authentication, parsing, or mutation.
-All other WebAdmin paths are normal `404`s until live-verified behavior is
-implemented from the API documentation and fixtures.
+`/ServerAdmin/current`, and `/ServerAdmin/current/players`. They render an
+explicit Jinja `501` page in the shared legacy shell and perform no
+authentication, parsing, or mutation. Compatibility routes use strict slash
+matching; `/ServerAdmin/current/` is not an alias for `/ServerAdmin/current`.
+Missing WebAdmin routes render the observed full-HTML `404` shape. An
+unimplemented mock route is not evidence that the production route is absent.
+
+`responses.py` owns shared template rendering, escaped messages, the XML
+`<request><messages><![CDATA[...]]>` envelope, and HTML/XML/redirect response
+helpers. Compatibility responses preserve the captured content types without
+a charset parameter, build-7258 Server header, and `Connection: Close`.
+Bodies use the normalized fixtures' UTF-8 convention. Minimal original markup
+preserves shared DOM IDs without redistributing RS2 assets or external fonts.
+
+The app-scoped not-found handler matches only the WebAdmin path boundary.
+Outside it, including `/__debug__/`, Sanic retains its default errors and
+response conventions. F03 will apply authentication before compatibility
+dispatch/errors; the current foundation does not yet emulate anonymous login
+fallback. XML helper availability does not register any additional routes.
 
 The `/` redirect is transport plumbing only. It directs browsers to
 `/ServerAdmin/` and does not emulate a WebAdmin feature.
@@ -58,7 +73,7 @@ move-team, and remove remain no-op draft controls.
 
 ## Deferred work
 
-- login, cookies, sessions, and legacy response shells;
+- login, cookies, and sessions;
 - stateful WebAdmin route behavior from `webadmin-api-docs/contract.yaml`;
 - control-plane player remove/connect/team operations;
 - debug-panel write actions beyond add-player, bans, policies, chats, and session inspectors.
