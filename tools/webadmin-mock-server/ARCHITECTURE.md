@@ -73,6 +73,21 @@ availability does not register any additional routes.
 The `/` redirect is transport plumbing only. It directs browsers to
 `/ServerAdmin/` and does not emulate a WebAdmin feature.
 
+## Logging boundary
+
+Successful authentication/logout events bind the actual authenticated username
+as Loguru `actor` metadata. Rejections use fixed reasons without echoing
+credentials or attempted usernames. Implemented control-plane player additions
+log state counts/flags, not player names or identifiers; they do not invent a
+WebAdmin actor for the unauthenticated debug boundary.
+
+Access records bind the original standard logger name as `log_source`, rendered
+as `sanic.access` without the interception bridge's function/line. Other events
+keep their real caller location. The formatter retains exception tracebacks and
+quotes actor values; access labels discard host/user-info/query/fragment data
+and quote paths. Native lifecycle listeners log readiness/stopping/stopped once
+per native lifetime, while ASGI's per-request listener cycles stay silent.
+
 ## Debug panel
 
 `/__debug__/` is opt-in and is never a WebAdmin compatibility route. It renders

@@ -23,10 +23,13 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from collections.abc import Generator
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
+from loguru import logger
 from mock_test_support import CaptureLoader
 from mock_test_support import FakeClock
 from mock_test_support import MockClientFactory
@@ -35,6 +38,19 @@ from mock_test_support import MockTestServer
 from mock_test_support import login
 from mock_test_support import managed_clients
 from mock_test_support import managed_servers
+
+if TYPE_CHECKING:
+    from loguru import Message as LogMessage
+
+
+@pytest.fixture
+def event_logs() -> Generator[list[LogMessage]]:
+    messages: list[LogMessage] = []
+    handler = logger.add(messages.append, format="{message}")
+    try:
+        yield messages
+    finally:
+        logger.remove(handler)
 
 
 @pytest.fixture

@@ -23,11 +23,25 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
+import pytest
 from loguru import logger
+from mock_test_support import MockClientFactory
+from mock_test_support import MockServerFactory
+from mock_test_support import MockTestServer
+from mock_test_support import login
+from mock_test_support import login_token
 
+from webadmin_mock_server import AdminSeed
+from webadmin_mock_server import MockSeed
+from webadmin_mock_server import PlayerSeed
+from webadmin_mock_server.logging import _format_record
 from webadmin_mock_server.logging import _SanicAccessLogHandler
 from webadmin_mock_server.logging import configure_logging
+
+if TYPE_CHECKING:
+    from loguru import Message as LogMessage
 
 
 def test_configure_logging_routes_sanic_access_logs_to_loguru() -> None:
@@ -43,10 +57,13 @@ def test_configure_logging_routes_sanic_access_logs_to_loguru() -> None:
 
 def test_sanic_access_log_handler_renders_structured_access_data() -> None:
     messages: list[str] = []
-    handler_id = logger.add(messages.append, format="{message}")
+    handler_id = logger.add(messages.append, format=_format_record, colorize=False)
     record = logging.LogRecord("sanic.access", logging.INFO, __file__, 1, "", (), None)
     record.host = "127.0.0.1"
-    record.request = "GET /__debug__/"
+    record.request = (
+        "GET http://hidden-url-user:hidden-url-password@127.0.0.1:8081/"
+        "__debug__/?token=hidden-query#hidden-fragment"
+    )
     record.status = 200
     record.byte = 1234
     record.duration = "3.4ms"
@@ -56,6 +73,144 @@ def test_sanic_access_log_handler_renders_structured_access_data() -> None:
     finally:
         logger.remove(handler_id)
 
-    assert messages == [
-        "sanic access | 127.0.0.1 | GET /__debug__/ | 200 | 1234 bytes | 3.4ms\n"
+    assert len(messages) == 1
+    assert (
+        "| sanic.access - GET '/__debug__/' | status=200 | bytes=1234 | duration=3.4ms"
+        in messages[0]
+    )
+    assert "logging:emit" not in messages[0]
+    assert "127.0.0.1" not in messages[0]
+    assert (
+        "hidden-url-user" not in messages[0]
+        and "hidden-url-password" not in messages[0]
+    )
+    assert "hidden-query" not in messages[0] and "hidden-fragment" not in messages[0]
+
+
+def test_invalid_access_url_does_not_expose_its_content(
+    event_logs: list[LogMessage],
+) -> None:
+    record = logging.LogRecord("sanic.access", logging.INFO, __file__, 1, "", (), None)
+    record.request = "GET http://[invalid?password=hidden-password"
+
+    _SanicAccessLogHandler().emit(record)
+
+    assert "GET <invalid URL>" in str(event_logs[0])
+    assert "hidden-password" not in str(event_logs[0])
+
+
+def test_formatter_quotes_actor_names_and_preserves_exceptions() -> None:
+    messages: list[str] = []
+    handler = logger.add(messages.append, format=_format_record, colorize=False)
+    try:
+        logger.bind(actor="admin\nother-line").info("state changed")
+        try:
+            raise ValueError("failure marker")
+        except ValueError:
+            logger.exception("operation failed")
+    finally:
+        logger.remove(handler)
+
+    assert "actor='admin\\nother-line'" in messages[0]
+    assert messages[0].count("\n") == 1
+    assert "ValueError: failure marker" in messages[1]
+
+
+@pytest.mark.asyncio
+async def test_login_logout_events_identify_the_authenticated_user(
+    server_factory: MockServerFactory,
+    client_factory: MockClientFactory,
+    event_logs: list[LogMessage],
+) -> None:
+    client = await client_factory(
+        server_factory(MockSeed(admins=(AdminSeed("event-admin", "hidden-password"),)))
+    )
+    await login(client, username="event-admin", password="hidden-password")
+    await client.get("/ServerAdmin/current")
+    await client.get("/ServerAdmin/current")
+    await client.get("/ServerAdmin/logout", follow_redirects=False)
+
+    events = [
+        message
+        for message in event_logs
+        if message.record["message"].startswith("admin logged")
     ]
+    assert [message.record["message"] for message in events] == [
+        "admin logged in",
+        "admin logged out",
+    ]
+    assert all(message.record["extra"]["actor"] == "event-admin" for message in events)
+    assert "hidden-password" not in "".join(event_logs)
+    assert not any("mock server ready" in message for message in event_logs)
+    assert not any("mock server stopped" in message for message in event_logs)
+
+
+@pytest.mark.asyncio
+async def test_rejected_logins_have_safe_reasons_without_credentials_or_tokens(
+    mock_server: MockTestServer, event_logs: list[LogMessage]
+) -> None:
+    _, page = await mock_server.client.get("/ServerAdmin/")
+    token = login_token(page.text)
+    session_id = mock_server.client.cookies.get("sessionid")
+    await mock_server.client.post(
+        "/ServerAdmin/",
+        data={
+            "username": "untrusted-user",
+            "password": "hidden-password",
+            "token": "hidden-token",
+        },
+    )
+    await mock_server.client.post(
+        "/ServerAdmin/",
+        data={
+            "username": "untrusted-user",
+            "password": "hidden-password",
+            "token": token,
+        },
+    )
+    await mock_server.client.post(
+        "/ServerAdmin/",
+        data={
+            "username": "mock-admin",
+            "password": "mock-password",
+            "token": token,
+            "remember": "1800",
+        },
+    )
+
+    warnings = [
+        message for message in event_logs if message.record["level"].name == "WARNING"
+    ]
+    assert len(warnings) == 3
+    assert "invalid form token" in warnings[0]
+    assert "invalid credentials" in warnings[1]
+    assert "remembered authentication" in warnings[2]
+    output = "".join(warnings) + str([message.record["extra"] for message in warnings])
+    assert session_id is not None
+    for value in (
+        "untrusted-user",
+        "hidden-password",
+        "hidden-token",
+        token,
+        session_id,
+    ):
+        assert value not in output
+
+
+def test_player_add_event_reports_only_successful_control_plane_mutation(
+    server_factory: MockServerFactory, event_logs: list[LogMessage]
+) -> None:
+    server = server_factory()
+    player = PlayerSeed("hidden-player-id", "hidden-unique-id", "hidden-player-name")
+    server.debug.add_player(player)
+    with pytest.raises(ValueError):
+        server.debug.add_player(player)
+
+    additions = [
+        message for message in event_logs if "control-plane player added" in message
+    ]
+    assert len(additions) == 1
+    assert "players=1" in additions[0]
+    assert additions[0].record["extra"]["actor"] is None
+    for value in (player.player_id, player.unique_id, player.name):
+        assert value not in "".join(event_logs)

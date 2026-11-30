@@ -78,6 +78,27 @@ preserved, but values other than absent/empty, `0`, or `-1` return an explicit
 501 without authenticating. Remembered credentials, expiration, SHA-1, and
 MultiAdmin permissions remain deferred.
 
+## Logging
+
+The console reports native server readiness/shutdown, successful login/logout,
+login rejection or deferred remember-mode requests, and implemented control-plane
+player additions. Authenticated events include the actual account username as
+`actor='...'`; failed login input is not treated as an authenticated identity.
+Debug-panel actions are labelled as control-plane actions because the panel is
+outside WebAdmin authentication.
+
+Access entries use the distinct `sanic.access` source label, not the Loguru
+bridge's `logging:emit` location. They show method/path, status, response bytes,
+and duration. Host addresses, URL credentials, query strings, and fragments are
+omitted; paths and actor names are quoted to keep control characters on one line.
+Passwords, tokens, cookies, and raw player identities are not included in events.
+
+Application events retain their actual caller location. Native lifecycle events
+are suppressed for ASGI clients, whose startup/shutdown listeners run per request.
+State-change events are emitted at successful domain mutations, not on polling
+reads; future WebAdmin actions should bind the authoritative authenticated
+username rather than a submitted `__Submitter` value.
+
 ## Debug panel design
 
 The optional debug panel is a dark-only, CSS-only modern reinterpretation of

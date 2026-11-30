@@ -24,8 +24,42 @@ from __future__ import annotations
 
 import logging
 import sys
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from loguru import logger
+
+if TYPE_CHECKING:
+    from loguru import Record
+
+
+def _format_record(record: Record) -> str:
+    source = (
+        "{extra[log_source]}"
+        if "log_source" in record["extra"]
+        else "{name}:{function}:{line}"
+    )
+    actor = (
+        " | actor={extra[actor]!r}" if record["extra"].get("actor") is not None else ""
+    )
+    return (
+        "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | "
+        "<level>{level:<8}</level> | "
+        f"<cyan>{source}</cyan>{actor} - "
+        "<level>{message}</level>\n{exception}"
+    )
+
+
+def _request_label(value: object) -> str:
+    method, separator, target = str(value).partition(" ")
+    if not separator:
+        return "<unknown request>"
+    method = method.encode("unicode_escape").decode("ascii")
+    try:
+        path = urlsplit(target).path or "/"
+    except ValueError:
+        return f"{method} <invalid URL>"
+    return f"{method} {path!r}"
 
 
 class _SanicAccessLogHandler(logging.Handler):
@@ -33,15 +67,13 @@ class _SanicAccessLogHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         """Emit one Sanic access record through the configured Loguru logger."""
-        host = getattr(record, "host", "-")
-        request = getattr(record, "request", "-")
+        request = _request_label(getattr(record, "request", "-"))
         status = getattr(record, "status", "-")
         byte_count = getattr(record, "byte", "-")
-        duration = getattr(record, "duration", "-")
-        logger.log(
+        duration = str(getattr(record, "duration", "-")).strip()
+        logger.bind(log_source=record.name).log(
             record.levelname,
-            "sanic access | {} | {} | {} | {} bytes | {}",
-            host,
+            "{} | status={} | bytes={} | duration={}",
             request,
             status,
             byte_count,
@@ -54,10 +86,7 @@ def configure_logging() -> None:
     logger.remove()
     logger.add(
         sys.stdout,
-        format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | "
-        "<level>{level:<8}</level> | "
-        "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
-        "<level>{message}</level>",
+        format=_format_record,
     )
     sanic_access_logger = logging.getLogger("sanic.access")
     sanic_access_logger.handlers = [_SanicAccessLogHandler()]

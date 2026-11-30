@@ -27,11 +27,15 @@ import json
 import socket
 import subprocess
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 from mock_test_support import MockServerFactory
 from mock_test_support import login_token
 from sanic_testing.reusable import ReusableClient
+
+if TYPE_CHECKING:
+    from loguru import Message as LogMessage
 
 _PROBE = r"""
 import asyncio
@@ -117,7 +121,7 @@ def test_native_connections_close_and_one_interrupt_stops_the_server(path: str) 
 
 
 def test_native_login_cookie_scope_and_logout(
-    server_factory: MockServerFactory,
+    server_factory: MockServerFactory, event_logs: list[LogMessage]
 ) -> None:
     server = server_factory(enable_debug_panel=True)
     loop = asyncio.new_event_loop()
@@ -157,3 +161,8 @@ def test_native_login_cookie_scope_and_logout(
                 assert 'id="loginform"' in after.text
     finally:
         loop.close()
+
+    messages = [message.record["message"] for message in event_logs]
+    assert sum(message.startswith("mock server ready:") for message in messages) == 1
+    assert messages.count("mock server stopping") == 1
+    assert messages.count("mock server stopped") == 1

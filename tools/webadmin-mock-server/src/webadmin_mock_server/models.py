@@ -33,6 +33,8 @@ from uuid import uuid4
 
 from sanic import Sanic
 
+from webadmin_mock_server.logging import logger
+
 PlayerIdentityKind = Literal["steam", "egs"]
 
 
@@ -192,13 +194,18 @@ class MockState:
         if admin is None or not compare_digest(
             admin.password.encode("utf-8"), password.encode("utf-8")
         ):
+            logger.bind(actor=None).warning("login rejected: invalid credentials")
             return False
         session.username = admin.username
+        logger.bind(actor=admin.username).info("admin logged in")
         return True
 
     def logout(self, session: Session) -> None:
+        username = session.username
         self.sessions.pop(session.session_id, None)
         session.username = None
+        if username is not None:
+            logger.bind(actor=username).info("admin logged out")
 
     def snapshot(self) -> MockStateSnapshot:
         """Return a detached, stable projection suitable for test assertions."""
@@ -245,6 +252,12 @@ class MockState:
         if seed.player_id in self.players:
             raise ValueError("A player with that player ID already exists")
         self.players[seed.player_id] = Player.from_seed(seed)
+        logger.bind(actor=None).info(
+            "control-plane player added: players={}, connected={}, bot={}",
+            len(self.players),
+            seed.connected,
+            seed.is_bot,
+        )
 
 
 @dataclass(frozen=True, slots=True)

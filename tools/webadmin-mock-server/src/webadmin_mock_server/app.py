@@ -40,6 +40,7 @@ from webadmin_mock_server.generators import bot_name
 from webadmin_mock_server.generators import generate_player_id
 from webadmin_mock_server.generators import generate_player_name
 from webadmin_mock_server.generators import unique_id_for_player_id
+from webadmin_mock_server.logging import logger
 from webadmin_mock_server.models import MockDebugController
 from webadmin_mock_server.models import MockSeed
 from webadmin_mock_server.models import MockServer
@@ -201,6 +202,25 @@ def create_mock_server(
     app.config.KEEP_ALIVE = False
     app.ctx.mock_state = state
 
+    @app.after_server_start
+    def server_ready(application: Sanic) -> None:
+        if not application.asgi:
+            logger.info(
+                "mock server ready: seeded_players={}, admins={}",
+                len(state.players),
+                len(state.admins),
+            )
+
+    @app.before_server_stop
+    def server_stopping(application: Sanic) -> None:
+        if not application.asgi:
+            logger.info("mock server stopping")
+
+    @app.after_server_stop
+    def server_stopped(application: Sanic) -> None:
+        if not application.asgi:
+            logger.info("mock server stopped")
+
     @app.on_request
     def authenticate_request(request: Request) -> HTTPResponse | None:
         started_at = monotonic()
@@ -310,6 +330,7 @@ def create_mock_server(
                     player = _added_player_from_request(request, state_)
                     state_.add_player(player)
                 except ValueError as error:
+                    logger.bind(actor=None).warning("control-plane player add rejected")
                     response = _render(
                         "debug/components/player_runtime.jinja",
                         status=422,

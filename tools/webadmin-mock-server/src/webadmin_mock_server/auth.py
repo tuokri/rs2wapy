@@ -28,6 +28,7 @@ from hmac import compare_digest
 from sanic import Request
 from sanic.response import HTTPResponse
 
+from webadmin_mock_server.logging import logger
 from webadmin_mock_server.models import MockState
 from webadmin_mock_server.models import Session
 from webadmin_mock_server.responses import WEBADMIN_BASE_PATH
@@ -86,8 +87,12 @@ def _submit_login(request: Request, session: Session) -> HTTPResponse:
         return _login_page(request, session)
     token = _form_text(request, "token")
     if not compare_digest(session.token.encode("utf-8"), token.encode("utf-8")):
+        logger.bind(actor=None).warning("login rejected: invalid form token")
         return _login_page(request, session, (Message("Invalid form data.", "error"),))
     if _form_text(request, "remember") not in ("", "0", "-1"):
+        logger.bind(actor=None).warning(
+            "login deferred: remembered authentication is not implemented"
+        )
         return render_page(
             "compat/not_implemented.jinja",
             title="WebAdmin route not implemented",
