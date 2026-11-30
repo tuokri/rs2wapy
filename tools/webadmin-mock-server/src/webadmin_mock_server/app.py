@@ -37,6 +37,7 @@ from webadmin_mock_server.auth import authentication_cookies
 from webadmin_mock_server.auth import authentication_response
 from webadmin_mock_server.auth import get_session
 from webadmin_mock_server.auth import logout_response
+from webadmin_mock_server.current import current_response
 from webadmin_mock_server.generators import PlayerIdentityKind
 from webadmin_mock_server.generators import bot_name
 from webadmin_mock_server.generators import generate_player_id
@@ -272,8 +273,8 @@ def create_mock_server(
         f"{WEBADMIN_BASE_PATH}current", methods=("GET", "POST"), strict_slashes=True
     )
     async def current(request: Request) -> HTTPResponse:
-        """Stub the documented Current route family."""
-        return _not_implemented(request, "current")
+        started_at = monotonic()
+        return _record_response(request, current_response(request), started_at)
 
     @app.route(
         f"{WEBADMIN_BASE_PATH}current/players",

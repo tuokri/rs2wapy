@@ -153,7 +153,8 @@ def test_native_login_cookie_scope_and_logout(
                 )
                 assert result is not None and result.status == 302
                 _, current = client.get("/ServerAdmin/current")
-                assert current is not None and current.status == 501
+                assert current is not None and current.status == 200
+                assert 'id="currentGame"' in current.text
                 assert len(current.headers.get_list("set-cookie")) == (
                     2 if remember == "1800" else 0
                 )
@@ -165,7 +166,7 @@ def test_native_login_cookie_scope_and_logout(
                 _, after = client.get("/ServerAdmin/current")
                 assert after is not None
                 if remember == "1800":
-                    assert after.status == 501
+                    assert after.status == 200 and 'id="currentGame"' in after.text
                     assert len(after.headers.get_list("set-cookie")) == 3
                 else:
                     assert after.status == 200 and 'id="loginform"' in after.text

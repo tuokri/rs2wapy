@@ -13,6 +13,11 @@ into a mutable per-instance `Session`. Default sessions are created on demand
 with independent opaque IDs/tokens. Account passwords and session secrets do
 not appear in seed reprs or the debug snapshot.
 
+`CurrentGameSeed` and `TeamSeed` are frozen display configuration, safely shared
+without mutable containers. Runtime players copy their seeded role/score/stat
+fields; snapshots detach all mutable player fields with `dataclasses.replace`.
+The original top-level server/map/game-class fields remain canonical.
+
 ```python
 server = create_mock_server(MockSeed(players=(PlayerSeed(...),)))
 app = server.app
@@ -27,8 +32,9 @@ WebAdmin-compatible route handlers must share the same state/domain operations.
 ## Compatibility boundary
 
 `/ServerAdmin/` implements plaintext login and authenticated-root redirects;
-`/ServerAdmin/logout` implements session-only logout. Current and Players
-remain explicit Jinja `501` feature stubs after authentication. Compatibility
+`/ServerAdmin/logout` implements logout with the remembered/session-only
+distinction below. `/ServerAdmin/current` renders seeded game/rule and scoreboard
+reads; Players remains an explicit Jinja `501` feature stub. Compatibility
 routes use strict slash matching; `/ServerAdmin/current/` is not an alias for
 `/ServerAdmin/current`. Authenticated missing routes render the observed
 full-HTML `404` shape. An unimplemented mock route is not evidence that the
@@ -91,6 +97,30 @@ availability does not register any additional routes.
 
 The `/` redirect is transport plumbing only. It directs browsers to
 `/ServerAdmin/` and does not emulate a WebAdmin feature.
+
+## Current Game reads
+
+`current.py` translates documented read/sort form and query fields into the
+shared `compat/current.jinja` page. It preserves parser-facing definition-list
+IDs, scoreboard headings and column order, role/admin/spectator cells, empty
+player rows, notes/reset forms, and sortable-link state. Original minimal markup
+does not depend on bundled browser assets.
+
+Scores, ratios, rules, team metadata, and timers are seeded display values.
+Only counts/team sizes are projected from connected players; offline players
+are omitted and spectator status defaults from the team label unless overridden.
+Member counts are not inferred from unrelated administrator state.
+
+Sort parameters must retain blank values: Sanic's default query/form parsing
+drops `reverse=`, which changes this legacy contract. Only `true` reverses
+sorting; omission defaults to descending. Header toggles mirror the captures,
+including the fact that `reverse=1` is not `reverse=true`. In-memory sorting is
+stable for ties and never mutates the canonical player collection.
+
+Any non-empty action remains an explicit `501`, including notes saves and
+campaign reset. No gameplay, score calculation, or write handler is simulated.
+Root parser tests exercise the real response parser directly without
+constructing the unfinished async adapter or contacting Steam.
 
 ## Logging boundary
 

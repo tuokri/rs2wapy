@@ -105,7 +105,7 @@ async def test_remembered_cookie_shape_and_renewal_match_evidence(
 
     clock.advance(10)
     _, renewed = await client.get("/ServerAdmin/current")
-    assert renewed.status == 501
+    assert renewed.status == 200 and 'id="currentGame"' in renewed.text
     renewed_cookies = _cookies(renewed.headers.get_list("set-cookie"))
     assert renewed_cookies["authcred"].value == initial_credential
     assert (
@@ -135,7 +135,7 @@ async def test_missing_session_cookie_is_replaced_using_remembered_credentials(
     clock.advance(50)
 
     _, response = await client.get("/ServerAdmin/current")
-    assert response.status == 501
+    assert response.status == 200 and 'id="currentGame"' in response.text
     assert client.cookies.get("sessionid") != old_session
     assert client.cookies.get("authcred") == old_credential
     assert set(_cookies(response.headers.get_list("set-cookie"))) == {
@@ -145,7 +145,7 @@ async def test_missing_session_cookie_is_replaced_using_remembered_credentials(
     }
     _, following = await client.get("/ServerAdmin/current")
     assert (
-        following.status == 501 and len(following.headers.get_list("set-cookie")) == 2
+        following.status == 200 and len(following.headers.get_list("set-cookie")) == 2
     )
 
 
@@ -159,10 +159,10 @@ async def test_sliding_expiry_uses_server_clock_even_while_browser_retains_cooki
     await login(client, remember="1800")
     clock.advance(1799)
     _, active = await client.get("/ServerAdmin/current")
-    assert active.status == 501
+    assert active.status == 200 and 'id="currentGame"' in active.text
     clock.advance(1799)
     _, renewed = await client.get("/ServerAdmin/current")
-    assert renewed.status == 501
+    assert renewed.status == 200 and 'id="currentGame"' in renewed.text
     stale_cookies = Cookies(client.cookies)
     clock.advance(1800)
     assert client.cookies.get("authcred") is not None
@@ -202,7 +202,8 @@ async def test_logout_preserves_remembered_login_but_invalidates_the_old_session
     assert restored.headers["location"] == "/ServerAdmin/current"
     assert first.cookies.get("sessionid") != old_session
     _, untouched = await second.get("/ServerAdmin/current")
-    assert untouched.status == 501 and "set-cookie" not in untouched.headers
+    assert untouched.status == 200 and "set-cookie" not in untouched.headers
+    assert 'id="currentGame"' in untouched.text
     _, second_logout = await second.get("/ServerAdmin/logout", follow_redirects=False)
     assert len(second_logout.headers.get_list("set-cookie")) == 3
     _, second_after = await second.get("/ServerAdmin/current")
@@ -279,7 +280,7 @@ async def test_session_only_logins_do_not_acquire_an_invented_expiry(
     assert set(client.cookies) == {"sessionid"}
     clock.advance(2678401)
     _, response = await client.get("/ServerAdmin/current")
-    assert response.status == 501
+    assert response.status == 200 and 'id="currentGame"' in response.text
     assert "set-cookie" not in response.headers
 
 
@@ -317,7 +318,7 @@ async def test_remembered_sessions_of_the_same_account_expire_independently(
     _, first_response = await first.get("/ServerAdmin/current")
     _, second_response = await second.get("/ServerAdmin/current")
     assert first_response.status == 200 and 'id="loginform"' in first_response.text
-    assert second_response.status == 501
+    assert second_response.status == 200 and 'id="currentGame"' in second_response.text
     assert second.cookies.get("authcred") is not None
 
 

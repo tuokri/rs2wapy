@@ -26,6 +26,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from datetime import UTC
 from datetime import datetime
 from email.utils import format_datetime
@@ -105,6 +106,14 @@ class PlayerSeed:
     is_bot: bool = False
     connected: bool = True
     identity_kind: PlayerIdentityKind = "steam"
+    role: str = ""
+    score: int = 0
+    kills: int = 0
+    deaths: int = 0
+    kd_ratio: float = 0.0
+    ping: int = 0
+    packet_loss: str = ""
+    is_spectator: bool | None = None
 
 
 @dataclass(slots=True)
@@ -119,6 +128,26 @@ class Player:
     is_bot: bool
     connected: bool
     identity_kind: PlayerIdentityKind
+    role: str = ""
+    score: int = 0
+    kills: int = 0
+    deaths: int = 0
+    kd_ratio: float = 0.0
+    ping: int = 0
+    packet_loss: str = ""
+    is_spectator: bool | None = None
+
+    @property
+    def team_index(self) -> int | None:
+        return {"north": 0, "south": 1}.get(self.team.lower())
+
+    @property
+    def spectator(self) -> bool:
+        return (
+            self.is_spectator
+            if self.is_spectator is not None
+            else self.team_index is None
+        )
 
     @classmethod
     def from_seed(cls, seed: PlayerSeed) -> Player:
@@ -132,7 +161,50 @@ class Player:
             is_bot=seed.is_bot,
             connected=seed.connected,
             identity_kind=seed.identity_kind,
+            role=seed.role,
+            score=seed.score,
+            kills=seed.kills,
+            deaths=seed.deaths,
+            kd_ratio=seed.kd_ratio,
+            ping=seed.ping,
+            packet_loss=seed.packet_loss,
+            is_spectator=seed.is_spectator,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentGameSeed:
+    """Fixed game/rule display values; elapsed time does not simulate gameplay."""
+
+    ranked: bool = True
+    game_type_name: str = "Territories"
+    map_title: str = "Unknown"
+    mutators: tuple[str, ...] = ()
+    realism_mode: str = "Standard"
+    campaign_active: bool = False
+    time_limit: int = 0
+    time_remaining: int = 0
+    round_number: int = 1
+    round_limit: int = 1
+    max_players: int = 64
+    max_spectators: int = 2
+    member_count: int = 0
+    max_members: int | None = None
+    notes: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class TeamSeed:
+    index: Literal[0, 1]
+    name: str
+    attacking: bool = True
+    rounds_won: int = 0
+    score: int = 0
+    territories: str = ""
+
+    def __post_init__(self) -> None:
+        if self.index not in (0, 1):
+            raise ValueError("team index must be 0 or 1")
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +217,8 @@ class MockSeed:
     players: tuple[PlayerSeed, ...] = ()
     admins: tuple[AdminSeed, ...] = (DEFAULT_ADMIN,)
     sessions: tuple[SessionSeed, ...] = ()
+    current_game: CurrentGameSeed = CurrentGameSeed()
+    teams: tuple[TeamSeed, ...] = (TeamSeed(0, "North"), TeamSeed(1, "South"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,6 +240,8 @@ class MockStateSnapshot:
     game_type: str
     players: tuple[Player, ...]
     request_records: tuple[RequestRecord, ...]
+    current_game: CurrentGameSeed = CurrentGameSeed()
+    teams: tuple[TeamSeed, ...] = (TeamSeed(0, "North"), TeamSeed(1, "South"))
 
 
 class MockState:
@@ -181,6 +257,10 @@ class MockState:
         self.server_name = seed.server_name
         self.map_name = seed.map_name
         self.game_type = seed.game_type
+        self.current_game = seed.current_game
+        self.teams = seed.teams
+        if len({team.index for team in self.teams}) != len(self.teams):
+            raise ValueError("duplicate team indexes")
         self.players = {
             player.player_id: Player.from_seed(player) for player in seed.players
         }
@@ -276,25 +356,15 @@ class MockState:
 
     def snapshot(self) -> MockStateSnapshot:
         """Return a detached, stable projection suitable for test assertions."""
-        players = tuple(
-            Player(
-                player_id=player.player_id,
-                unique_id=player.unique_id,
-                name=player.name,
-                team=player.team,
-                is_admin=player.is_admin,
-                is_bot=player.is_bot,
-                connected=player.connected,
-                identity_kind=player.identity_kind,
-            )
-            for player in self.players.values()
-        )
+        players = tuple(replace(player) for player in self.players.values())
         return MockStateSnapshot(
             server_name=self.server_name,
             map_name=self.map_name,
             game_type=self.game_type,
             players=players,
             request_records=tuple(self.request_records),
+            current_game=self.current_game,
+            teams=self.teams,
         )
 
     def record_request(

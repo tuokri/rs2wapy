@@ -181,7 +181,7 @@ async def test_logout_invalidates_only_its_session_and_retained_cookie(
     assert len(response.headers.get_list("set-cookie")) == 3
     assert first.cookies.get("sessionid") is None
     _, second_current = await second.get("/ServerAdmin/current")
-    assert second_current.status == 501
+    assert second_current.status == 200 and 'id="currentGame"' in second_current.text
     assert "mock-admin" in second_current.text
 
     replay = await client_factory(mock_server.server)
@@ -207,7 +207,8 @@ async def test_seeded_credentials_preserve_unicode_and_password_whitespace_witho
     _, debug = await client.get("/__debug__/state")
     _, requests = await client.get("/__debug__/requests")
 
-    assert current.status == 501 and "other-admin" in current.text
+    assert current.status == 200 and "other-admin" in current.text
+    assert 'id="currentGame"' in current.text
     assert password not in current.text + debug.text + requests.text + repr(seed)
     assert "seed-token-marker" not in debug.text + requests.text + repr(seed)
     session_id = client.cookies.get("sessionid")
@@ -239,7 +240,7 @@ async def test_seeded_sessions_are_copied_between_server_instances(
     _, second_current = await second.get("/ServerAdmin/current")
 
     assert first_current.status == 200 and 'id="loginform"' in first_current.text
-    assert second_current.status == 501
+    assert second_current.status == 200 and 'id="currentGame"' in second_current.text
     assert session.username == "mock-admin"
     await login(first)
 

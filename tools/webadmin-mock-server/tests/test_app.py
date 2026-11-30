@@ -52,10 +52,7 @@ def test_mock_server_enables_sanic_access_logging(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("path", "endpoint_id"),
-    (
-        ("/ServerAdmin/current", "current"),
-        ("/ServerAdmin/current/players", "players"),
-    ),
+    (("/ServerAdmin/current/players", "players"),),
 )
 async def test_selected_webadmin_routes_are_explicit_not_implemented(
     path: str, endpoint_id: str, authenticated_server: MockTestServer
@@ -266,6 +263,9 @@ async def test_request_inspector_uses_paths_without_query_data(
     _, debug_response = await authenticated_debug_server.client.get(
         "/__debug__/players"
     )
+    _, stub_response = await authenticated_debug_server.client.get(
+        "/ServerAdmin/current/players"
+    )
     _, route_response = await authenticated_debug_server.client.get(
         "/ServerAdmin/current?credential=private"
     )
@@ -274,7 +274,8 @@ async def test_request_inspector_uses_paths_without_query_data(
     )
 
     assert debug_response.status == 200
-    assert route_response.status == 501
+    assert stub_response.status == 501
+    assert route_response.status == 200 and 'id="currentGame"' in route_response.text
     assert inspector_response.status == 200
     assert "/ServerAdmin/current" in inspector_response.text
     assert "credential=private" not in inspector_response.text

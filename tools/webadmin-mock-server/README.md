@@ -26,8 +26,9 @@ uv run webadmin-mock-server --debug-panel --reload
 ## Compatibility foundation
 
 The root redirects to `/ServerAdmin/` with HTTP 302. The landing route supports
-plaintext login; Current and Players remain explicit HTTP 501 stubs after
-authentication. Anonymous WebAdmin requests return the login page with HTTP 200,
+plaintext login; Current renders seeded game/scoreboard data, while Players
+remains an explicit HTTP 501 stub after authentication. Anonymous WebAdmin
+requests return the login page with HTTP 200,
 including unknown routes. Authenticated missing routes render the legacy full
 HTML 404 shape, including the documented `/current/` trailing-slash error.
 This does not imply that every missing mock route is absent on the real server.
@@ -48,6 +49,49 @@ not a browser-perfect reproduction.
 The debug panel and non-WebAdmin errors retain their existing Sanic response
 formats, apart from the server-wide close-after-response transport behavior.
 XML helpers do not enable any data or action endpoints on their own.
+
+## Current Game
+
+Authenticated `/ServerAdmin/current` reads render game information/rules,
+ranked status, player/team scoreboards, and the seeded notes form. Existing
+`MockSeed.server_name`, `map_name`, and `game_type` remain the canonical server,
+map-code, and game-class values. `CurrentGameSeed` supplies display labels,
+mutators, realism/campaign flags, fixed time/round values, limits, and notes:
+
+```python
+from webadmin_mock_server import CurrentGameSeed
+from webadmin_mock_server import MockSeed
+from webadmin_mock_server import PlayerSeed
+from webadmin_mock_server import TeamSeed
+
+seed = MockSeed(
+    current_game=CurrentGameSeed(time_limit=2100, time_remaining=1500),
+    players=(
+        PlayerSeed("player-1", "unique-1", "Example", team="North",
+                   role="RIFLEMAN", score=42, kills=4, deaths=2, kd_ratio=2.0),
+    ),
+    teams=(TeamSeed(0, "North", score=10), TeamSeed(1, "South", attacking=False)),
+)
+```
+
+`TeamSeed` supplies team names, attacking flags, rounds won, scores, and territory
+display text. Game/team seed values are frozen and safe to share; runtime player
+score fields are copied per server and detached in snapshots. Player/spectator
+counts and team sizes reflect the connected roster. `North`/`South` map to team
+indexes 0/1; other team labels render neutral. Unless explicitly overridden by
+`is_spectator`, neutral players render as spectators. Member counts are seeded,
+not inferred from WebAdmin users or in-game administrator flags.
+
+Sorting accepts the documented `sortby`/`reverse` query or form fields. Omitted
+`reverse` defaults to descending; only case-insensitive `true` selects reverse
+order. Empty values and `1` select ascending order. Names are case-insensitive,
+numeric columns sort numerically, ties preserve seed/insertion order, and
+unknown sort keys fall back to score. Sorting does not reorder runtime state.
+
+Scores, K/D ratios, and remaining time are explicit values, not calculated
+gameplay. No clock advancement changes them. Notes-save, campaign-reset, and
+other action submissions still return an explicit 501 without changing state.
+The preserved forms do not imply those writes are supported.
 
 ## Authentication
 
