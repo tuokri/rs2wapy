@@ -43,14 +43,33 @@ Authenticated usernames supply the shared page header.
 
 Session cookies preserve the quoted hexadecimal wire value and exact base-path
 scope without adding Secure, SameSite, or HttpOnly attributes absent from the
-captures. Logout revokes server-side session state as well as expiring cookies,
-so retaining the old cookie does not preserve access. Other sessions remain
-authenticated. Sessions are not bound to TCP connections.
+captures. Logout revokes server-side session state; retaining only the old
+session cookie cannot preserve access. Valid remembered credentials survive
+logout and restore a new session on the next WebAdmin request, matching the
+captured remembered-cookie lifecycle. Session-only logout expires all auth
+cookies. Other sessions remain authenticated. Sessions are not bound to TCP
+connections.
 
 The CLI defaults to the synthetic `mock-admin` account and accepts seed/CLI
-credential overrides without logging passwords. Deferred remember modes
-return an explicit `501` rather than pretending to provide persistent login.
-The SHA-1/MultiAdmin profile and time-based expiration remain separate work.
+credential overrides without logging passwords. Positive selector durations
+issue quoted `authcred`/`authtimeout` cookies with path, Expires, and Max-Age.
+Response middleware handles renewal/replacement cookies without collapsing
+repeated headers, including on compatibility error responses. Debug routes
+remain outside this mechanism.
+
+The remembered token indexes private per-instance state rather than encoding
+passwords. The timeout cookie must match that state, and cannot extend it.
+Finite remembered sessions expire lazily on the injected monotonic clock;
+valid activity extends their deadline and cookie dates. UTC cookie dates use
+a factory-time wall-clock anchor plus elapsed injected time; test/browser
+wall-clock expiry is not used as the server's authentication authority.
+No background scheduler or persistence is introduced.
+
+Omitted, empty, `0`, and `-1` values retain F03's session-only semantics. The
+SDK's browser-session `-1` credential-cookie variant is not live-verified and
+is deferred, as are SHA-1/MultiAdmin. The live-verified finite profile is 1800
+seconds; other offered finite durations scale that same mock model. Unknown
+remember values return an explicit mock validation error without login.
 
 `responses.py` owns shared template rendering, escaped messages, the XML
 `<request><messages><![CDATA[...]]>` envelope, and HTML/XML/redirect response
@@ -120,7 +139,7 @@ move-team, and remove remain no-op draft controls.
 
 ## Deferred work
 
-- remembered credentials, session expiration, and SHA-1/MultiAdmin profiles;
+- browser-session `-1` credential cookies and SHA-1/MultiAdmin profiles;
 - stateful WebAdmin route behavior from `webadmin-api-docs/contract.yaml`;
 - control-plane player remove/connect/team operations;
 - debug-panel write actions beyond add-player, bans, policies, chats, and session inspectors.

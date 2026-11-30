@@ -174,7 +174,7 @@ async def test_rejected_logins_have_safe_reasons_without_credentials_or_tokens(
             "username": "mock-admin",
             "password": "mock-password",
             "token": token,
-            "remember": "1800",
+            "remember": "not-a-duration",
         },
     )
 
@@ -184,7 +184,7 @@ async def test_rejected_logins_have_safe_reasons_without_credentials_or_tokens(
     assert len(warnings) == 3
     assert "invalid form token" in warnings[0]
     assert "invalid credentials" in warnings[1]
-    assert "remembered authentication" in warnings[2]
+    assert "unsupported remember duration" in warnings[2]
     output = "".join(warnings) + str([message.record["extra"] for message in warnings])
     assert session_id is not None
     for value in (

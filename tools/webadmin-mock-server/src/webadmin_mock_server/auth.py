@@ -37,6 +37,10 @@ from webadmin_mock_server.responses import is_webadmin_path
 from webadmin_mock_server.responses import redirect_response
 from webadmin_mock_server.responses import render_page
 
+REMEMBER_DURATIONS = {
+    str(value): value for value in (1800, 3600, 86400, 604800, 2678400)
+}
+
 
 def get_session(request: Request) -> Session:
     state: MockState = request.app.ctx.mock_state
@@ -58,10 +62,8 @@ def _form_text(request: Request, name: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _login_page(
-    request: Request, session: Session, messages: Sequence[Message] = ()
-) -> HTTPResponse:
-    response = render_page(
+def _login_page(session: Session, messages: Sequence[Message] = ()) -> HTTPResponse:
+    return render_page(
         "compat/login.jinja",
         title="Login",
         page_uri="/",
@@ -72,40 +74,27 @@ def _login_page(
         messages=messages,
         token=session.token,
     )
-    if request.ctx.webadmin_new_session:
-        # Raw header preserves quoted hex without adding Sanic's Secure/SameSite defaults.
-        response.headers.add(
-            "Set-Cookie", f'sessionid="{session.session_id}"; path={WEBADMIN_BASE_PATH}'
-        )
-    return response
 
 
 def _submit_login(request: Request, session: Session) -> HTTPResponse:
     username = _form_text(request, "username")
     password = _form_text(request, "password")
     if not username or not password:
-        return _login_page(request, session)
+        return _login_page(session)
     token = _form_text(request, "token")
     if not compare_digest(session.token.encode("utf-8"), token.encode("utf-8")):
         logger.bind(actor=None).warning("login rejected: invalid form token")
-        return _login_page(request, session, (Message("Invalid form data.", "error"),))
-    if _form_text(request, "remember") not in ("", "0", "-1"):
-        logger.bind(actor=None).warning(
-            "login deferred: remembered authentication is not implemented"
-        )
-        return render_page(
-            "compat/not_implemented.jinja",
-            title="WebAdmin route not implemented",
-            page_uri="/",
-            endpoint_id="remembered-auth",
-            request_method=request.method,
-            status=501,
+        return _login_page(session, (Message("Invalid form data.", "error"),))
+    remember_text = _form_text(request, "remember")
+    remember = REMEMBER_DURATIONS.get(remember_text, 0)
+    if remember_text not in ("", "0", "-1") and remember == 0:
+        logger.bind(actor=None).warning("login rejected: unsupported remember duration")
+        return _login_page(
+            session, (Message("Unsupported mock remember duration.", "error"),)
         )
     state: MockState = request.app.ctx.mock_state
-    if not state.authenticate(session, username, password):
-        return _login_page(
-            request, session, (Message("Invalid credentials.", "error"),)
-        )
+    if not state.authenticate(session, username, password, remember=remember):
+        return _login_page(session, (Message("Invalid credentials.", "error"),))
     return redirect_response(f"{WEBADMIN_BASE_PATH}current")
 
 
@@ -113,18 +102,67 @@ def authentication_response(request: Request) -> HTTPResponse | None:
     if not is_webadmin_path(request.path):
         return None
     session = get_session(request)
+    state: MockState = request.app.ctx.mock_state
+    expired = state.resume_authentication(
+        session,
+        str(request.cookies.get("authcred") or ""),
+        str(request.cookies.get("authtimeout") or ""),
+    )
     if session.username is not None:
         return None
     if request.path == WEBADMIN_BASE_PATH and request.method == "POST":
         return _submit_login(request, session)
-    return _login_page(request, session)
+    messages = (Message("Session timeout.", "error"),) if expired else ()
+    return _login_page(session, messages)
+
+
+def authentication_cookies(request: Request, response: HTTPResponse) -> None:
+    if not is_webadmin_path(request.path) or getattr(
+        request.ctx, "webadmin_logged_out", False
+    ):
+        return
+    session: Session | None = getattr(request.ctx, "webadmin_session", None)
+    if session is None:
+        return
+    # Raw headers preserve quoted wire values without Sanic's Secure/SameSite defaults.
+    if request.ctx.webadmin_new_session:
+        response.headers.add(
+            "Set-Cookie", f'sessionid="{session.session_id}"; path={WEBADMIN_BASE_PATH}'
+        )
+    state: MockState = request.app.ctx.mock_state
+    remembered = state.remembered_login(session)
+    if remembered is not None:
+        attributes = (
+            f'path={WEBADMIN_BASE_PATH}; expires="{state.cookie_expiry(remembered.timeout)}"; '
+            f"max-age={remembered.timeout}"
+        )
+        for name, value in (
+            ("authcred", session.remember_token),
+            ("authtimeout", str(remembered.timeout)),
+        ):
+            response.headers.add("Set-Cookie", f'{name}="{value}"; {attributes}')
+    elif session.username is None and (
+        request.cookies.get("authcred") or request.cookies.get("authtimeout")
+    ):
+        for name in ("authcred", "authtimeout"):
+            response.headers.add(
+                "Set-Cookie", f'{name}=""; path={WEBADMIN_BASE_PATH}; max-age=0'
+            )
 
 
 def logout_response(request: Request) -> HTTPResponse:
     state: MockState = request.app.ctx.mock_state
-    state.logout(get_session(request))
+    session = get_session(request)
+    remembered = state.remembered_login(session)
+    state.logout(session)
+    request.ctx.webadmin_logged_out = True
     response = redirect_response(WEBADMIN_BASE_PATH)
-    for name in ("sessionid", "authcred", "authtimeout"):
+    names = (
+        ("sessionid",)
+        if remembered is not None
+        else ("sessionid", "authcred", "authtimeout")
+    )
+    for name in names:
         response.headers.add(
             "Set-Cookie", f'{name}=""; path={WEBADMIN_BASE_PATH}; max-age=0'
         )

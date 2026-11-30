@@ -23,8 +23,12 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import field
+from datetime import UTC
+from datetime import datetime
+from email.utils import format_datetime
 from hmac import compare_digest
 from string import hexdigits
 from time import monotonic
@@ -75,10 +79,18 @@ class Session:
     session_id: str = field(repr=False)
     token: str = field(repr=False)
     username: str | None = None
+    remember_token: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_seed(cls, seed: SessionSeed) -> Session:
         return cls(seed.session_id, seed.token, seed.username)
+
+
+@dataclass(slots=True)
+class RememberedLogin:
+    username: str
+    timeout: int
+    expires_at: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +171,13 @@ class MockStateSnapshot:
 class MockState:
     """Private mutable state discarded when the mock application is recreated."""
 
-    def __init__(self, seed: MockSeed) -> None:
+    def __init__(
+        self, seed: MockSeed, *, clock: Callable[[], float] = monotonic
+    ) -> None:
+        self.clock = clock
+        self._clock_start = clock()
+        self._wall_start = datetime.now(UTC).timestamp()
+        self._remembered_logins: dict[str, RememberedLogin] = {}
         self.server_name = seed.server_name
         self.map_name = seed.map_name
         self.game_type = seed.game_type
@@ -189,7 +207,9 @@ class MockState:
         self.sessions[session_id] = session
         return session
 
-    def authenticate(self, session: Session, username: str, password: str) -> bool:
+    def authenticate(
+        self, session: Session, username: str, password: str, *, remember: int = 0
+    ) -> bool:
         admin = self.admins.get(username)
         if admin is None or not compare_digest(
             admin.password.encode("utf-8"), password.encode("utf-8")
@@ -197,8 +217,55 @@ class MockState:
             logger.bind(actor=None).warning("login rejected: invalid credentials")
             return False
         session.username = admin.username
+        session.remember_token = None
+        if remember > 0:
+            session.remember_token = uuid4().hex
+            self._remembered_logins[session.remember_token] = RememberedLogin(
+                admin.username, remember, self.clock() + remember
+            )
         logger.bind(actor=admin.username).info("admin logged in")
         return True
+
+    def resume_authentication(
+        self, session: Session, authcred: str, authtimeout: str
+    ) -> bool:
+        """Restore/renew remembered authentication; return whether a timed session expired."""
+        if session.username is not None and session.remember_token is None:
+            return False
+        remembered = self._remembered_logins.get(authcred)
+        if remembered is not None and self.clock() >= remembered.expires_at:
+            self._remembered_logins.pop(authcred)
+            remembered = None
+        valid = (
+            remembered is not None
+            and authtimeout == str(remembered.timeout)
+            and remembered.username in self.admins
+            and (session.remember_token is None or session.remember_token == authcred)
+        )
+        if not valid:
+            if session.remember_token is not None:
+                logger.bind(actor=session.username).info("admin authentication expired")
+                session.username = None
+                session.remember_token = None
+                return True
+            return False
+        assert remembered is not None
+        restoring = session.username is None
+        session.username = remembered.username
+        session.remember_token = authcred
+        remembered.expires_at = self.clock() + remembered.timeout
+        if restoring:
+            logger.bind(actor=session.username).info(
+                "admin session restored from remembered login"
+            )
+        return False
+
+    def remembered_login(self, session: Session) -> RememberedLogin | None:
+        return self._remembered_logins.get(session.remember_token or "")
+
+    def cookie_expiry(self, timeout: int) -> str:
+        timestamp = self._wall_start + (self.clock() - self._clock_start) + timeout
+        return format_datetime(datetime.fromtimestamp(timestamp, UTC), usegmt=True)
 
     def logout(self, session: Session) -> None:
         username = session.username

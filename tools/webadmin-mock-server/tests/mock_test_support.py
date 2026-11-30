@@ -34,6 +34,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
+from time import monotonic
 from typing import NotRequired
 from typing import Protocol
 from typing import TypedDict
@@ -57,7 +58,11 @@ EVIDENCE_DIRECTORY = (
 
 class MockServerFactory(Protocol):
     def __call__(
-        self, seed: MockSeed | None = None, *, enable_debug_panel: bool = False
+        self,
+        seed: MockSeed | None = None,
+        *,
+        enable_debug_panel: bool = False,
+        clock: Callable[[], float] = monotonic,
     ) -> MockServer: ...
 
 
@@ -98,16 +103,20 @@ async def login(
     *,
     username: str = "mock-admin",
     password: str = "mock-password",
+    remember: str | None = None,
 ) -> None:
     _, page = await client.get("/ServerAdmin/", follow_redirects=False)
+    data = {
+        "token": login_token(page.text),
+        "username": username,
+        "password": password,
+        "password_hash": "",
+    }
+    if remember is not None:
+        data["remember"] = remember
     _, response = await client.post(
         "/ServerAdmin/",
-        data={
-            "token": login_token(page.text),
-            "username": username,
-            "password": password,
-            "password_hash": "",
-        },
+        data=data,
         follow_redirects=False,
     )
     assert response.status == 302
@@ -125,9 +134,14 @@ def managed_servers() -> Generator[MockServerFactory]:
     with ExitStack() as resources:
 
         def create(
-            seed: MockSeed | None = None, *, enable_debug_panel: bool = False
+            seed: MockSeed | None = None,
+            *,
+            enable_debug_panel: bool = False,
+            clock: Callable[[], float] = monotonic,
         ) -> MockServer:
-            server = create_mock_server(seed, enable_debug_panel=enable_debug_panel)
+            server = create_mock_server(
+                seed, enable_debug_panel=enable_debug_panel, clock=clock
+            )
             resources.callback(Sanic.unregister_app, server.app)
             return server
 

@@ -120,8 +120,9 @@ def test_native_connections_close_and_one_interrupt_stops_the_server(path: str) 
     assert report["shutdown_seconds"] < 1.0, report
 
 
+@pytest.mark.parametrize("remember", ("0", "1800"))
 def test_native_login_cookie_scope_and_logout(
-    server_factory: MockServerFactory, event_logs: list[LogMessage]
+    remember: str, server_factory: MockServerFactory, event_logs: list[LogMessage]
 ) -> None:
     server = server_factory(enable_debug_panel=True)
     loop = asyncio.new_event_loop()
@@ -146,19 +147,28 @@ def test_native_login_cookie_scope_and_logout(
                         "password": "mock-password",
                         "token": login_token(page.text),
                         "password_hash": "",
+                        "remember": remember,
                     },
                     follow_redirects=False,
                 )
                 assert result is not None and result.status == 302
                 _, current = client.get("/ServerAdmin/current")
                 assert current is not None and current.status == 501
+                assert len(current.headers.get_list("set-cookie")) == (
+                    2 if remember == "1800" else 0
+                )
                 request, _ = client.get("/__debug__/")
                 assert request is not None and request.cookies.get("sessionid") is None
+                assert request.cookies.get("authcred") is None
                 _, result = client.get("/ServerAdmin/logout", follow_redirects=False)
                 assert result is not None and result.status == 302
                 _, after = client.get("/ServerAdmin/current")
-                assert after is not None and after.status == 200
-                assert 'id="loginform"' in after.text
+                assert after is not None
+                if remember == "1800":
+                    assert after.status == 501
+                    assert len(after.headers.get_list("set-cookie")) == 3
+                else:
+                    assert after.status == 200 and 'id="loginform"' in after.text
     finally:
         loop.close()
 

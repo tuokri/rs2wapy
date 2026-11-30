@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from time import monotonic
 from uuid import uuid4
@@ -32,6 +33,7 @@ from sanic.exceptions import NotFound
 from sanic.response import HTTPResponse
 from sanic.response import html
 
+from webadmin_mock_server.auth import authentication_cookies
 from webadmin_mock_server.auth import authentication_response
 from webadmin_mock_server.auth import get_session
 from webadmin_mock_server.auth import logout_response
@@ -193,9 +195,10 @@ def create_mock_server(
     *,
     enable_debug_panel: bool = False,
     app_name: str | None = None,
+    clock: Callable[[], float] = monotonic,
 ) -> MockServer:
     """Create a fresh seeded mock server with no persistence between instances."""
-    state = MockState(seed or MockSeed())
+    state = MockState(seed or MockSeed(), clock=clock)
     app = Sanic(app_name or f"rs2_webadmin_mock_{uuid4().hex}", configure_logging=False)
     app.config.ACCESS_LOG = True
     # Native Sanic rewrites the Connection header from this setting.
@@ -228,6 +231,10 @@ def create_mock_server(
         if response is not None:
             return _record_response(request, response, started_at)
         return None
+
+    @app.on_response
+    def set_authentication_cookies(request: Request, response: HTTPResponse) -> None:
+        authentication_cookies(request, response)
 
     @app.exception(NotFound)
     def webadmin_not_found(request: Request, _error: NotFound) -> HTTPResponse | None:

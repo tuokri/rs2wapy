@@ -82,7 +82,13 @@ async def test_login_page_matches_plaintext_form_and_scoped_cookie(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ("GET", "POST"))
 @pytest.mark.parametrize(
-    "path", ("/ServerAdmin/current", "/ServerAdmin/settings", "/ServerAdmin/unknown")
+    "path",
+    (
+        "/ServerAdmin/current",
+        "/ServerAdmin/settings",
+        "/ServerAdmin/unknown",
+        "/ServerAdmin/logout",
+    ),
 )
 async def test_anonymous_protected_requests_show_login_before_dispatch(
     method: str, path: str, mock_server: MockTestServer
@@ -94,6 +100,7 @@ async def test_anonymous_protected_requests_show_login_before_dispatch(
     assert "not implemented" not in response.text
     assert "Page not found" not in response.text
     assert login_token(response.text)
+    assert mock_server.client.cookies.get("sessionid") is not None
 
 
 @pytest.mark.asyncio
@@ -131,6 +138,7 @@ async def test_invalid_credentials_never_authenticate_or_echo_password(
             "username": username,
             "password": password,
             "token": login_token(page.text),
+            "remember": "1800",
         },
     )
     _, protected = await mock_server.client.get("/ServerAdmin/current")
@@ -138,6 +146,7 @@ async def test_invalid_credentials_never_authenticate_or_echo_password(
     assert response.status == 200 and "Invalid credentials." in response.text
     assert password not in response.text
     assert 'id="loginform"' in protected.text
+    assert set(mock_server.client.cookies) == {"sessionid"}
 
 
 @pytest.mark.asyncio
@@ -249,7 +258,7 @@ async def test_session_cookie_does_not_authenticate_another_server(
 
 
 @pytest.mark.asyncio
-async def test_remembered_login_remains_explicitly_unimplemented(
+async def test_unsupported_remember_duration_does_not_authenticate(
     mock_server: MockTestServer,
 ) -> None:
     _, page = await mock_server.client.get("/ServerAdmin/")
@@ -259,12 +268,15 @@ async def test_remembered_login_remains_explicitly_unimplemented(
             "username": "mock-admin",
             "password": "mock-password",
             "token": login_token(page.text),
-            "remember": "1800",
+            "remember": "not-a-duration",
         },
     )
     _, protected = await mock_server.client.get("/ServerAdmin/current")
 
-    assert response.status == 501 and "remembered-auth" in response.text
+    assert (
+        response.status == 200
+        and "Unsupported mock remember duration." in response.text
+    )
     assert 'id="loginform"' in protected.text
     assert set(mock_server.client.cookies) == {"sessionid"}
 

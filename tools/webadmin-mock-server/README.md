@@ -64,24 +64,46 @@ profiles) so their identically named cookies do not overwrite each other.
 Each client receives a quoted hexadecimal `sessionid` cookie scoped to
 `/ServerAdmin/` and its own hidden login token. Login validates that token and
 the plaintext credentials, then redirects to Current. An authenticated landing
-request also redirects to Current. Logout removes only that session, expires
-authentication cookies, and redirects to the login page. Default sessions
-disappear when the mock is recreated.
+request also redirects to Current. Logout removes only that session and
+redirects to the landing page. Default sessions disappear when the mock is
+recreated.
 
 Seed custom accounts through `MockSeed(admins=(AdminSeed(...),))`. Optional
 `SessionSeed` values can initialize controlled authenticated/anonymous sessions
 for tests; their IDs must be hexadecimal and their tokens non-empty.
 Passwords and session secrets are excluded from seed reprs and debug views.
 
-Only session-only login is implemented. The captured remember selector is
-preserved, but values other than absent/empty, `0`, or `-1` return an explicit
-501 without authenticating. Remembered credentials, expiration, SHA-1, and
-MultiAdmin permissions remain deferred.
+Finite remember selections (`1800`, `3600`, `86400`, `604800`, `2678400`) issue
+`authcred` and `authtimeout` cookies at `/ServerAdmin/`, with matching Max-Age
+and Expires attributes. Authenticated WebAdmin requests slide their expiry
+forward. Valid remembered cookies restore authentication with a replacement
+session cookie if the old session is missing, including after logout.
+Session-only logout instead expires all authentication cookies and returns
+the login form after redirect.
+
+The remembered credential is an opaque per-instance mock token, not encoded
+production credentials. Its timeout cookie must match the server-side record.
+Expired, missing, or invalid remembered credentials cannot retain a timed
+session. Expiry is enforced by the mock even when a test cookie jar has not
+reached its real-world expiry. Renewal does not happen on debug-panel requests.
+
+`create_mock_server(clock=...)` accepts a callable monotonic clock. Cookie dates
+are anchored to UTC at factory creation and advance with that clock, allowing
+tests to cover idle expiry without sleeping or patching system time. Without an
+override, elapsed real monotonic time is used. No timer task or worker is needed.
+
+Omitted/empty remember values, `0`, and `-1` keep F03's session-only behavior
+without an invented idle deadline. Live captures verify the 1800-second mode;
+other finite selector values use the same mock model with their selected
+duration. The SDK's distinct browser-session `-1` credential-cookie variant is
+not live-verified and remains deferred. Unsupported values return an inline
+mock error without authenticating. SHA-1 and MultiAdmin permissions remain
+separate work.
 
 ## Logging
 
 The console reports native server readiness/shutdown, successful login/logout,
-login rejection or deferred remember-mode requests, and implemented control-plane
+login rejection, remembered-session restoration/expiry, and implemented control-plane
 player additions. Authenticated events include the actual account username as
 `actor='...'`; failed login input is not treated as an authenticated identity.
 Debug-panel actions are labelled as control-plane actions because the panel is
@@ -166,7 +188,8 @@ A test-only protocol describes Sanic Testing's tuple-returning verbs, correcting
 their inherited HTTPX annotations without modifying the clients.
 
 The `clock` fixture provides callable, manually advanced monotonic time for
-deadline tests. `load_capture(fixture_set, capture_name)` loads normalized
+deadline tests; pass it to `server_factory(clock=clock)`.
+`load_capture(fixture_set, capture_name)` loads normalized
 request/response evidence from the sibling API documentation without importing
 it or contacting a real server. Always choose the fixture set explicitly:
 capture names repeat across discovery runs.
