@@ -1,0 +1,54 @@
+{#
+Copyright (c) 2026 Tuomo Kriikkula
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+#}
+{% extends "compat/base.jinja" %}
+{% block navigation %}{% endblock %}
+{% block content %}
+<div id="content">
+  <form id="loginform" method="post" action="{{ webadmin_base_path }}" autocomplete="off">
+    <fieldset>
+      <legend>Login</legend>
+      <input type="hidden" name="token" value="{{ token }}" />
+      <input type="hidden" id="password_hash" name="password_hash" value="" />
+      <dl>
+        <dt><label for="username">Username</label></dt>
+        <dd><input type="text" id="username" name="username" value="" /></dd>
+        <dt><label for="password">Password</label></dt>
+        <dd><input type="password" id="password" name="password" value="" /></dd>
+        <dt><label for="remember">Remember</label></dt>
+        <dd>
+          <select name="remember">
+            <option value="0">Until next map load</option>
+            <option value="-1" selected="selected">Session</option>
+            <option value="1800">30 minutes</option>
+            <option value="3600">1 hour</option>
+            <option value="86400">1 day</option>
+            <option value="604800">1 week</option>
+            <option value="2678400">1 month</option>
+          </select>
+        </dd>
+        <dd><button type="submit">login</button></dd>
+      </dl>
+    </fieldset>
+  </form>
+</div>
+<script type="text/javascript">var hashAlg = "";</script>
+{% endblock %}

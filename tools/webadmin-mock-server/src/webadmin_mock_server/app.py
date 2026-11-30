@@ -32,6 +32,9 @@ from sanic.exceptions import NotFound
 from sanic.response import HTTPResponse
 from sanic.response import html
 
+from webadmin_mock_server.auth import authentication_response
+from webadmin_mock_server.auth import get_session
+from webadmin_mock_server.auth import logout_response
 from webadmin_mock_server.generators import PlayerIdentityKind
 from webadmin_mock_server.generators import bot_name
 from webadmin_mock_server.generators import generate_player_id
@@ -88,6 +91,7 @@ def _not_implemented(request: Request, endpoint_id: str) -> HTTPResponse:
         "compat/not_implemented.jinja",
         title="WebAdmin route not implemented",
         page_uri=page_uri(request.path),
+        admin_name=get_session(request).username or "",
         status=501,
         endpoint_id=endpoint_id,
         request_method=request.method,
@@ -197,6 +201,14 @@ def create_mock_server(
     app.config.KEEP_ALIVE = False
     app.ctx.mock_state = state
 
+    @app.on_request
+    def authenticate_request(request: Request) -> HTTPResponse | None:
+        started_at = monotonic()
+        response = authentication_response(request)
+        if response is not None:
+            return _record_response(request, response, started_at)
+        return None
+
     @app.exception(NotFound)
     def webadmin_not_found(request: Request, _error: NotFound) -> HTTPResponse | None:
         if not is_webadmin_path(request.path):
@@ -207,6 +219,7 @@ def create_mock_server(
             "compat/error.jinja",
             title="Error 404 - Page not found",
             page_uri=page_uri(request.path),
+            admin_name=get_session(request).username or "",
             messages=(Message("The requested page was not found.", "error"),),
             status=404,
         )
@@ -219,8 +232,14 @@ def create_mock_server(
 
     @app.route(WEBADMIN_BASE_PATH, methods=("GET", "POST"), strict_slashes=True)
     async def app_root(request: Request) -> HTTPResponse:
-        """Stub the WebAdmin landing and login route."""
-        return _not_implemented(request, "app-root")
+        """Redirect an authenticated administrator to the Current page."""
+        return _record_response(
+            request, redirect_response(f"{WEBADMIN_BASE_PATH}current"), monotonic()
+        )
+
+    @app.get(f"{WEBADMIN_BASE_PATH}logout", strict_slashes=True)
+    async def logout(request: Request) -> HTTPResponse:
+        return _record_response(request, logout_response(request), monotonic())
 
     @app.route(
         f"{WEBADMIN_BASE_PATH}current", methods=("GET", "POST"), strict_slashes=True

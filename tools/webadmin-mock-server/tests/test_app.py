@@ -53,15 +53,14 @@ def test_mock_server_enables_sanic_access_logging(
 @pytest.mark.parametrize(
     ("path", "endpoint_id"),
     (
-        ("/ServerAdmin/", "app-root"),
         ("/ServerAdmin/current", "current"),
         ("/ServerAdmin/current/players", "players"),
     ),
 )
 async def test_selected_webadmin_routes_are_explicit_not_implemented(
-    path: str, endpoint_id: str, mock_server: MockTestServer
+    path: str, endpoint_id: str, authenticated_server: MockTestServer
 ) -> None:
-    _, response = await mock_server.client.post(path)
+    _, response = await authenticated_server.client.post(path)
 
     assert response.status == 501
     assert response.content_type == "text/html"
@@ -71,9 +70,9 @@ async def test_selected_webadmin_routes_are_explicit_not_implemented(
 
 @pytest.mark.asyncio
 async def test_unregistered_webadmin_route_is_not_found(
-    mock_server: MockTestServer,
+    authenticated_server: MockTestServer,
 ) -> None:
-    _, response = await mock_server.client.get("/ServerAdmin/about")
+    _, response = await authenticated_server.client.get("/ServerAdmin/about")
 
     assert response.status == 404
 
@@ -261,14 +260,18 @@ def test_debug_controller_adds_runtime_players(
 
 @pytest.mark.asyncio
 async def test_request_inspector_uses_paths_without_query_data(
-    debug_server: MockTestServer,
+    authenticated_debug_server: MockTestServer,
 ) -> None:
-    server = debug_server.server
-    _, debug_response = await debug_server.client.get("/__debug__/players")
-    _, route_response = await debug_server.client.get(
+    server = authenticated_debug_server.server
+    _, debug_response = await authenticated_debug_server.client.get(
+        "/__debug__/players"
+    )
+    _, route_response = await authenticated_debug_server.client.get(
         "/ServerAdmin/current?credential=private"
     )
-    _, inspector_response = await debug_server.client.get("/__debug__/requests")
+    _, inspector_response = await authenticated_debug_server.client.get(
+        "/__debug__/requests"
+    )
 
     assert debug_response.status == 200
     assert route_response.status == 501
@@ -277,7 +280,7 @@ async def test_request_inspector_uses_paths_without_query_data(
     assert "credential=private" not in inspector_response.text
     assert "response-status-2xx" in inspector_response.text
     assert "response-status-5xx" in inspector_response.text
-    assert server.debug.snapshot().request_records[1].path == "/ServerAdmin/current"
+    assert server.debug.snapshot().request_records[-2].path == "/ServerAdmin/current"
 
 
 def test_seed_is_copied_into_independent_runtime_state(

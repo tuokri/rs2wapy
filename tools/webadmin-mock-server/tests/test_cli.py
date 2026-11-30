@@ -27,6 +27,7 @@ from collections.abc import Callable
 from click.testing import CliRunner
 from pytest import MonkeyPatch
 
+from webadmin_mock_server import AdminSeed
 from webadmin_mock_server import cli
 
 
@@ -53,17 +54,28 @@ class _FakeAppLoader:
 def test_cli_enables_access_logs_without_auto_reload(monkeypatch: MonkeyPatch) -> None:
     app = _FakeApp()
     debug_panel_enabled: list[bool] = []
+    admins: list[AdminSeed] = []
 
-    def create_app(*, debug_panel: bool) -> _FakeApp:
+    def create_app(*, debug_panel: bool, admin: AdminSeed) -> _FakeApp:
         debug_panel_enabled.append(debug_panel)
+        admins.append(admin)
         return app
 
     monkeypatch.setattr(cli, "_create_cli_app", create_app)
 
-    result = CliRunner().invoke(cli.main, ["--host", "0.0.0.0", "--port", "9081"])
+    result = CliRunner().invoke(
+        cli.main,
+        ["--host", "0.0.0.0", "--port", "9081"],
+        env={
+            "WEBADMIN_MOCK_USERNAME": "env-admin",
+            "WEBADMIN_MOCK_PASSWORD": "env-password",
+        },
+    )
 
     assert result.exit_code == 0
     assert debug_panel_enabled == [False]
+    assert admins[0].username == "env-admin" and admins[0].password == "env-password"
+    assert "env-password" not in result.output
     assert app.run_kwargs == {
         "host": "0.0.0.0",
         "port": 9081,
@@ -76,8 +88,9 @@ def test_cli_uses_an_app_loader_for_sanic_auto_reload(monkeypatch: MonkeyPatch) 
     app = _FakeApp()
     served: dict[str, object] = {}
 
-    def create_app(*, debug_panel: bool) -> _FakeApp:
+    def create_app(*, debug_panel: bool, admin: AdminSeed) -> _FakeApp:
         assert debug_panel is True
+        assert admin.username == "flag-admin" and admin.password == "flag-password"
         return app
 
     def serve(*, primary: _FakeApp, app_loader: _FakeAppLoader) -> None:
@@ -88,7 +101,17 @@ def test_cli_uses_an_app_loader_for_sanic_auto_reload(monkeypatch: MonkeyPatch) 
     monkeypatch.setattr(cli, "AppLoader", _FakeAppLoader)
     monkeypatch.setattr(cli.Sanic, "serve", serve)
 
-    result = CliRunner().invoke(cli.main, ["--debug-panel", "--reload"])
+    result = CliRunner().invoke(
+        cli.main,
+        [
+            "--debug-panel",
+            "--reload",
+            "--username",
+            "flag-admin",
+            "--password",
+            "flag-password",
+        ],
+    )
 
     assert result.exit_code == 0
     assert app.prepare_kwargs == {
@@ -100,3 +123,14 @@ def test_cli_uses_an_app_loader_for_sanic_auto_reload(monkeypatch: MonkeyPatch) 
     }
     assert served["primary"] is app
     assert isinstance(served["app_loader"], _FakeAppLoader)
+    assert "flag-password" not in result.output + repr(served["app_loader"].factory)
+
+
+def test_cli_rejects_empty_credentials_without_echoing_the_password() -> None:
+    result = CliRunner().invoke(
+        cli.main, ["--username", "", "--password", "private-password-marker"]
+    )
+
+    assert result.exit_code == 1
+    assert "must not be empty" in result.output
+    assert "private-password-marker" not in result.output

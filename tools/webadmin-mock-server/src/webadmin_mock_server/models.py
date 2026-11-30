@@ -24,12 +24,59 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+from dataclasses import field
+from hmac import compare_digest
+from string import hexdigits
 from time import monotonic
 from typing import Literal
+from uuid import uuid4
 
 from sanic import Sanic
 
 PlayerIdentityKind = Literal["steam", "egs"]
+
+
+@dataclass(frozen=True, slots=True)
+class AdminSeed:
+    """Immutable WebAdmin credentials, separate from in-game player identities."""
+
+    username: str
+    password: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not self.username or not self.password:
+            raise ValueError("mock admin username and password must not be empty")
+
+
+DEFAULT_ADMIN = AdminSeed("mock-admin", "mock-password")
+
+
+@dataclass(frozen=True, slots=True)
+class SessionSeed:
+    """Optional immutable session input for controlled test scenarios."""
+
+    session_id: str = field(repr=False)
+    token: str = field(repr=False)
+    username: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.session_id or any(
+            char not in hexdigits for char in self.session_id
+        ):
+            raise ValueError("session ID must be non-empty hexadecimal")
+        if not self.token:
+            raise ValueError("session token must not be empty")
+
+
+@dataclass(slots=True)
+class Session:
+    session_id: str = field(repr=False)
+    token: str = field(repr=False)
+    username: str | None = None
+
+    @classmethod
+    def from_seed(cls, seed: SessionSeed) -> Session:
+        return cls(seed.session_id, seed.token, seed.username)
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +129,8 @@ class MockSeed:
     map_name: str = "VNTE-Unknown"
     game_type: str = "ROGame.ROGameInfoTerritories"
     players: tuple[PlayerSeed, ...] = ()
+    admins: tuple[AdminSeed, ...] = (DEFAULT_ADMIN,)
+    sessions: tuple[SessionSeed, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,8 +161,44 @@ class MockState:
         self.server_name = seed.server_name
         self.map_name = seed.map_name
         self.game_type = seed.game_type
-        self.players = {player.player_id: Player.from_seed(player) for player in seed.players}
+        self.players = {
+            player.player_id: Player.from_seed(player) for player in seed.players
+        }
+        self.admins = {admin.username: admin for admin in seed.admins}
+        self.sessions = {
+            session.session_id: Session.from_seed(session) for session in seed.sessions
+        }
+        if len(self.admins) != len(seed.admins):
+            raise ValueError("duplicate mock admin usernames")
+        if len(self.sessions) != len(seed.sessions):
+            raise ValueError("duplicate session IDs")
+        if any(
+            session.username is not None and session.username not in self.admins
+            for session in self.sessions.values()
+        ):
+            raise ValueError("session references an unknown mock admin")
         self.request_records: deque[RequestRecord] = deque(maxlen=50)
+
+    def create_session(self) -> Session:
+        session_id = uuid4().hex
+        while session_id in self.sessions:
+            session_id = uuid4().hex
+        session = Session(session_id, uuid4().hex)
+        self.sessions[session_id] = session
+        return session
+
+    def authenticate(self, session: Session, username: str, password: str) -> bool:
+        admin = self.admins.get(username)
+        if admin is None or not compare_digest(
+            admin.password.encode("utf-8"), password.encode("utf-8")
+        ):
+            return False
+        session.username = admin.username
+        return True
+
+    def logout(self, session: Session) -> None:
+        self.sessions.pop(session.session_id, None)
+        session.username = None
 
     def snapshot(self) -> MockStateSnapshot:
         """Return a detached, stable projection suitable for test assertions."""
@@ -138,10 +223,14 @@ class MockState:
             request_records=tuple(self.request_records),
         )
 
-    def record_request(self, path: str, method: str, status: int, started_at: float) -> None:
+    def record_request(
+        self, path: str, method: str, status: int, started_at: float
+    ) -> None:
         """Store only safe request metadata for the debug-panel inspector."""
         duration_ms = (monotonic() - started_at) * 1000
-        self.request_records.append(RequestRecord(path, method, status, round(duration_ms, 2)))
+        self.request_records.append(
+            RequestRecord(path, method, status, round(duration_ms, 2))
+        )
 
     def add_player(self, seed: PlayerSeed) -> None:
         """Add one externally joined player to the current runtime state."""

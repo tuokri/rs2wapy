@@ -62,13 +62,15 @@ async def test_root_redirect_preserves_location_and_legacy_headers(
 async def test_missing_webadmin_pages_match_legacy_error_shape(
     fixture_set: str,
     capture_name: str,
-    mock_server: MockTestServer,
+    authenticated_server: MockTestServer,
     load_capture: CaptureLoader,
 ) -> None:
     evidence = load_capture(fixture_set, capture_name)
     path = "/ServerAdmin" + evidence.request["url"].removeprefix("{{BASE_URL}}")
 
-    _, response = await mock_server.client.request(evidence.request["method"], path)
+    _, response = await authenticated_server.client.request(
+        evidence.request["method"], path
+    )
 
     assert response.status == evidence.status == 404
     for header in ("Content-Type", "Server", "Connection"):
@@ -110,13 +112,17 @@ async def test_non_webadmin_errors_keep_framework_behavior(
 
 
 @pytest.mark.asyncio
-async def test_error_pages_do_not_echo_query_data(mock_server: MockTestServer) -> None:
-    _, response = await mock_server.client.get("/ServerAdmin/missing?token=private")
+async def test_error_pages_do_not_echo_query_data(
+    authenticated_server: MockTestServer,
+) -> None:
+    _, response = await authenticated_server.client.get(
+        "/ServerAdmin/missing?token=private"
+    )
 
     assert response.status == 404
     assert "private" not in response.text
     assert (
-        mock_server.server.debug.snapshot().request_records[-1].path
+        authenticated_server.server.debug.snapshot().request_records[-1].path
         == "/ServerAdmin/missing"
     )
 

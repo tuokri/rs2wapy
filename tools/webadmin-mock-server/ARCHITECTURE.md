@@ -7,6 +7,12 @@ factory copies them into mutable runtime `Player` objects stored in private
 `MockState`. This guarantees that a test's runtime state cannot mutate a
 fixture used to create another server.
 
+`AdminSeed` supplies immutable mock-only account configuration. `SessionSeed`
+can supply controlled session IDs/tokens and authentication state; it is copied
+into a mutable per-instance `Session`. Default sessions are created on demand
+with independent opaque IDs/tokens. Account passwords and session secrets do
+not appear in seed reprs or the debug snapshot.
+
 ```python
 server = create_mock_server(MockSeed(players=(PlayerSeed(...),)))
 app = server.app
@@ -20,13 +26,31 @@ WebAdmin-compatible route handlers must share the same state/domain operations.
 
 ## Compatibility boundary
 
-The only selected compatibility families are `/ServerAdmin/`,
-`/ServerAdmin/current`, and `/ServerAdmin/current/players`. They render an
-explicit Jinja `501` page in the shared legacy shell and perform no
-authentication, parsing, or mutation. Compatibility routes use strict slash
-matching; `/ServerAdmin/current/` is not an alias for `/ServerAdmin/current`.
-Missing WebAdmin routes render the observed full-HTML `404` shape. An
-unimplemented mock route is not evidence that the production route is absent.
+`/ServerAdmin/` implements plaintext login and authenticated-root redirects;
+`/ServerAdmin/logout` implements session-only logout. Current and Players
+remain explicit Jinja `501` feature stubs after authentication. Compatibility
+routes use strict slash matching; `/ServerAdmin/current/` is not an alias for
+`/ServerAdmin/current`. Authenticated missing routes render the observed
+full-HTML `404` shape. An unimplemented mock route is not evidence that the
+production route is absent.
+
+`auth.py` runs through request middleware before route/error dispatch.
+Anonymous WebAdmin paths, including unknown paths, return Login HTML with
+HTTP 200. Credentials and the per-session token are checked only on login POSTs
+to the trailing-slash landing route. Tokens are tied to the cookie's session;
+passwords retain significant whitespace and use UTF-8 comparison.
+Authenticated usernames supply the shared page header.
+
+Session cookies preserve the quoted hexadecimal wire value and exact base-path
+scope without adding Secure, SameSite, or HttpOnly attributes absent from the
+captures. Logout revokes server-side session state as well as expiring cookies,
+so retaining the old cookie does not preserve access. Other sessions remain
+authenticated. Sessions are not bound to TCP connections.
+
+The CLI defaults to the synthetic `mock-admin` account and accepts seed/CLI
+credential overrides without logging passwords. Deferred remember modes
+return an explicit `501` rather than pretending to provide persistent login.
+The SHA-1/MultiAdmin profile and time-based expiration remain separate work.
 
 `responses.py` owns shared template rendering, escaped messages, the XML
 `<request><messages><![CDATA[...]]>` envelope, and HTML/XML/redirect response
@@ -42,10 +66,9 @@ prompt shutdown after one SIGINT using isolated processes and owned sockets.
 
 The app-scoped not-found handler matches only the WebAdmin path boundary.
 Outside it, including `/__debug__/`, Sanic retains its default error/response
-formats, but shares the server-wide disabled keep-alive. F03 will apply
-authentication before compatibility
-dispatch/errors; the current foundation does not yet emulate anonymous login
-fallback. XML helper availability does not register any additional routes.
+formats, but shares the server-wide disabled keep-alive. The optional debug
+panel stays outside the WebAdmin authentication boundary. XML helper
+availability does not register any additional routes.
 
 The `/` redirect is transport plumbing only. It directs browsers to
 `/ServerAdmin/` and does not emulate a WebAdmin feature.
@@ -79,7 +102,7 @@ move-team, and remove remain no-op draft controls.
 
 ## Deferred work
 
-- login, cookies, and sessions;
+- remembered credentials, session expiration, and SHA-1/MultiAdmin profiles;
 - stateful WebAdmin route behavior from `webadmin-api-docs/contract.yaml`;
 - control-plane player remove/connect/team operations;
 - debug-panel write actions beyond add-player, bans, policies, chats, and session inspectors.

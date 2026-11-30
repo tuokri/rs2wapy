@@ -38,7 +38,9 @@ from typing import NotRequired
 from typing import Protocol
 from typing import TypedDict
 from typing import cast
+from xml.etree import ElementTree
 
+from httpx import Cookies
 from sanic import Request
 from sanic import Sanic
 from sanic_testing.testing import SanicASGITestClient
@@ -64,6 +66,9 @@ class MockASGIClient(Protocol):
     @property
     def is_closed(self) -> bool: ...
 
+    @property
+    def cookies(self) -> Cookies: ...
+
     async def request(
         self, method: str, url: str, **kwargs: object
     ) -> tuple[Request | None, TestingResponse]: ...
@@ -78,6 +83,35 @@ class MockASGIClient(Protocol):
 
 
 type MockClientFactory = Callable[[MockServer], Awaitable[MockASGIClient]]
+
+
+def login_token(document: str) -> str:
+    element = ElementTree.fromstring(document).find(".//*[@name='token']")
+    assert element is not None
+    token = element.get("value")
+    assert token
+    return token
+
+
+async def login(
+    client: MockASGIClient,
+    *,
+    username: str = "mock-admin",
+    password: str = "mock-password",
+) -> None:
+    _, page = await client.get("/ServerAdmin/", follow_redirects=False)
+    _, response = await client.post(
+        "/ServerAdmin/",
+        data={
+            "token": login_token(page.text),
+            "username": username,
+            "password": password,
+            "password_hash": "",
+        },
+        follow_redirects=False,
+    )
+    assert response.status == 302
+    assert response.headers["location"] == "/ServerAdmin/current"
 
 
 @dataclass(frozen=True, slots=True)

@@ -32,6 +32,7 @@ from mock_test_support import FakeClock
 from mock_test_support import MockClientFactory
 from mock_test_support import MockServerFactory
 from mock_test_support import MockTestServer
+from mock_test_support import login
 from mock_test_support import managed_clients
 from mock_test_support import managed_servers
 
@@ -65,6 +66,18 @@ async def debug_server(
 ) -> MockTestServer:
     server = server_factory(enable_debug_panel=True)
     return MockTestServer(server, await client_factory(server))
+
+
+@pytest_asyncio.fixture
+async def authenticated_server(mock_server: MockTestServer) -> MockTestServer:
+    await login(mock_server.client)
+    return mock_server
+
+
+@pytest_asyncio.fixture
+async def authenticated_debug_server(debug_server: MockTestServer) -> MockTestServer:
+    await login(debug_server.client)
+    return debug_server
 
 
 @pytest.fixture

@@ -22,11 +22,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import socket
 import subprocess
 import sys
 
 import pytest
+from mock_test_support import MockServerFactory
+from mock_test_support import login_token
+from sanic_testing.reusable import ReusableClient
 
 _PROBE = r"""
 import asyncio
@@ -109,3 +114,46 @@ def test_native_connections_close_and_one_interrupt_stops_the_server(path: str) 
     assert report["connection"] == "close", report
     assert report["eof"], report
     assert report["shutdown_seconds"] < 1.0, report
+
+
+def test_native_login_cookie_scope_and_logout(
+    server_factory: MockServerFactory,
+) -> None:
+    server = server_factory(enable_debug_panel=True)
+    loop = asyncio.new_event_loop()
+    try:
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            with ReusableClient(
+                server.app,
+                host="127.0.0.1",
+                port=port,
+                loop=loop,
+                server_kwargs={"sock": listener},
+            ) as client:
+                _, page = client.get("/ServerAdmin/", follow_redirects=False)
+                assert page is not None
+                assert page.status == 200
+                _, result = client.post(
+                    "/ServerAdmin/",
+                    data={
+                        "username": "mock-admin",
+                        "password": "mock-password",
+                        "token": login_token(page.text),
+                        "password_hash": "",
+                    },
+                    follow_redirects=False,
+                )
+                assert result is not None and result.status == 302
+                _, current = client.get("/ServerAdmin/current")
+                assert current is not None and current.status == 501
+                request, _ = client.get("/__debug__/")
+                assert request is not None and request.cookies.get("sessionid") is None
+                _, result = client.get("/ServerAdmin/logout", follow_redirects=False)
+                assert result is not None and result.status == 302
+                _, after = client.get("/ServerAdmin/current")
+                assert after is not None and after.status == 200
+                assert 'id="loginform"' in after.text
+    finally:
+        loop.close()

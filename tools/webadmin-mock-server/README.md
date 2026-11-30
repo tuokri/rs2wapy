@@ -25,10 +25,11 @@ uv run webadmin-mock-server --debug-panel --reload
 
 ## Compatibility foundation
 
-The root redirects to `/ServerAdmin/` with HTTP 302. The landing, Current,
-and Players routes remain explicit HTTP 501 stubs; login and sessions are
-not implemented yet. Missing WebAdmin routes render the legacy full HTML
-404 shape, including the documented `/current/` trailing-slash error.
+The root redirects to `/ServerAdmin/` with HTTP 302. The landing route supports
+plaintext login; Current and Players remain explicit HTTP 501 stubs after
+authentication. Anonymous WebAdmin requests return the login page with HTTP 200,
+including unknown routes. Authenticated missing routes render the legacy full
+HTML 404 shape, including the documented `/current/` trailing-slash error.
 This does not imply that every missing mock route is absent on the real server.
 
 `webadmin_mock_server.responses` provides shared page/message rendering,
@@ -48,6 +49,35 @@ The debug panel and non-WebAdmin errors retain their existing Sanic response
 formats, apart from the server-wide close-after-response transport behavior.
 XML helpers do not enable any data or action endpoints on their own.
 
+## Authentication
+
+The default mock-only account is **`mock-admin` / `mock-password`**. The CLI
+accepts `--username` and `--password`, or the `WEBADMIN_MOCK_USERNAME` and
+`WEBADMIN_MOCK_PASSWORD` environment variables. Prefer environment variables
+when a password should not appear in shell history. Live-server credential
+environment variables are not used.
+
+Cookies are host/path scoped, not port scoped. When using the live WebAdmin
+at `localhost:8080`, open the mock at `127.0.0.1:8081` (or use separate browser
+profiles) so their identically named cookies do not overwrite each other.
+
+Each client receives a quoted hexadecimal `sessionid` cookie scoped to
+`/ServerAdmin/` and its own hidden login token. Login validates that token and
+the plaintext credentials, then redirects to Current. An authenticated landing
+request also redirects to Current. Logout removes only that session, expires
+authentication cookies, and redirects to the login page. Default sessions
+disappear when the mock is recreated.
+
+Seed custom accounts through `MockSeed(admins=(AdminSeed(...),))`. Optional
+`SessionSeed` values can initialize controlled authenticated/anonymous sessions
+for tests; their IDs must be hexadecimal and their tokens non-empty.
+Passwords and session secrets are excluded from seed reprs and debug views.
+
+Only session-only login is implemented. The captured remember selector is
+preserved, but values other than absent/empty, `0`, or `-1` return an explicit
+501 without authenticating. Remembered credentials, expiration, SHA-1, and
+MultiAdmin permissions remain deferred.
+
 ## Debug panel design
 
 The optional debug panel is a dark-only, CSS-only modern reinterpretation of
@@ -66,12 +96,16 @@ For rs2wapy tests, create a seeded app through `create_mock_server()` and pass
 server from the same seed always creates a fresh independent runtime state.
 
 ```python
+from webadmin_mock_server import AdminSeed
 from webadmin_mock_server import MockSeed
 from webadmin_mock_server import PlayerSeed
 from webadmin_mock_server import create_mock_server
 
 server = create_mock_server(
-    MockSeed(players=(PlayerSeed("player-1", "unique-1", "Example"),)),
+    MockSeed(
+        players=(PlayerSeed("player-1", "unique-1", "Example"),),
+        admins=(AdminSeed("test-admin", "test-password"),),
+    ),
     enable_debug_panel=True,
 )
 ```
@@ -100,6 +134,8 @@ Tests use pytest-asyncio in strict mode with function-scoped event loops.
 `tests/conftest.py` provides `server_factory` for fresh seeded servers and
 `client_factory` for independently owned ASGI clients targeting those servers.
 The `mock_server` and `debug_server` fixtures return a typed server/client pair.
+`authenticated_server` and `authenticated_debug_server` log in through the real
+form/cookie flow; `login(client, username=..., password=...)` supports custom seeds.
 Fixture teardown closes every client before unregistering only the apps it owns.
 A test-only protocol describes Sanic Testing's tuple-returning verbs, correcting
 their inherited HTTPX annotations without modifying the clients.
@@ -116,6 +152,8 @@ make sequential requests using separate cookie jars. Native-server lifecycle
 and CLI checks are separate from this offline test harness.
 `tests/test_transport.py` checks real loopback connections and single-interrupt
 shutdown in isolated child processes without signalling the shared console.
+It also checks native login, cookie path scoping, and logout with a synchronous
+ReusableClient and an owned event loop, without nested-loop patches.
 
 ## HTMX vendor update
 
