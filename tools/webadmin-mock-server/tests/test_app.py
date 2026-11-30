@@ -23,29 +23,33 @@
 from __future__ import annotations
 
 import pytest
+from mock_test_support import MockClientFactory
+from mock_test_support import MockServerFactory
+from mock_test_support import MockTestServer
 
 from webadmin_mock_server import MockSeed
 from webadmin_mock_server import PlayerSeed
-from webadmin_mock_server import create_mock_server
 
 
-@pytest.mark.anyio
-async def test_root_redirects_to_webadmin_base_path() -> None:
-    server = create_mock_server()
-
-    _, response = await server.app.asgi_client.get("/")
+@pytest.mark.asyncio
+async def test_root_redirects_to_webadmin_base_path(
+    mock_server: MockTestServer,
+) -> None:
+    _, response = await mock_server.client.get("/", follow_redirects=False)
 
     assert response.status == 302
     assert response.headers["location"] == "/ServerAdmin/"
 
 
-def test_mock_server_enables_sanic_access_logging() -> None:
-    server = create_mock_server()
+def test_mock_server_enables_sanic_access_logging(
+    server_factory: MockServerFactory,
+) -> None:
+    server = server_factory()
 
     assert server.app.config.ACCESS_LOG is True
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("path", "endpoint_id"),
     (
@@ -55,11 +59,9 @@ def test_mock_server_enables_sanic_access_logging() -> None:
     ),
 )
 async def test_selected_webadmin_routes_are_explicit_not_implemented(
-    path: str, endpoint_id: str
+    path: str, endpoint_id: str, mock_server: MockTestServer
 ) -> None:
-    server = create_mock_server()
-
-    _, response = await server.app.asgi_client.post(path)
+    _, response = await mock_server.client.post(path)
 
     assert response.status == 501
     assert response.content_type == "text/html; charset=utf-8"
@@ -67,22 +69,21 @@ async def test_selected_webadmin_routes_are_explicit_not_implemented(
     assert "not implemented" in response.text
 
 
-@pytest.mark.anyio
-async def test_unregistered_webadmin_route_is_not_found() -> None:
-    server = create_mock_server()
-
-    _, response = await server.app.asgi_client.get("/ServerAdmin/about")
+@pytest.mark.asyncio
+async def test_unregistered_webadmin_route_is_not_found(
+    mock_server: MockTestServer,
+) -> None:
+    _, response = await mock_server.client.get("/ServerAdmin/about")
 
     assert response.status == 404
 
 
-@pytest.mark.anyio
-async def test_debug_panel_is_opt_in() -> None:
-    disabled = create_mock_server()
-    enabled = create_mock_server(enable_debug_panel=True)
-
-    _, disabled_response = await disabled.app.asgi_client.get("/__debug__/")
-    _, enabled_response = await enabled.app.asgi_client.get("/__debug__/")
+@pytest.mark.asyncio
+async def test_debug_panel_is_opt_in(
+    mock_server: MockTestServer, debug_server: MockTestServer
+) -> None:
+    _, disabled_response = await mock_server.client.get("/__debug__/")
+    _, enabled_response = await debug_server.client.get("/__debug__/")
 
     assert disabled_response.status == 404
     assert enabled_response.status == 200
@@ -91,19 +92,26 @@ async def test_debug_panel_is_opt_in() -> None:
     assert "http://" not in enabled_response.text
     assert "https://" not in enabled_response.text
 
-    _, disabled_asset = await disabled.app.asgi_client.get("/__debug__/static/vendor/htmx/htmx.js")
-    _, enabled_asset = await enabled.app.asgi_client.get("/__debug__/static/vendor/htmx/htmx.js")
+    _, disabled_asset = await mock_server.client.get(
+        "/__debug__/static/vendor/htmx/htmx.js"
+    )
+    _, enabled_asset = await debug_server.client.get(
+        "/__debug__/static/vendor/htmx/htmx.js"
+    )
     assert disabled_asset.status == 404
     assert enabled_asset.status == 200
 
 
-@pytest.mark.anyio
-async def test_debug_panel_renders_seeded_players_and_redacts_unique_ids() -> None:
+@pytest.mark.asyncio
+async def test_debug_panel_renders_seeded_players_and_redacts_unique_ids(
+    server_factory: MockServerFactory, client_factory: MockClientFactory
+) -> None:
     player = PlayerSeed("player-1", "secret-unique-id", "Test player", team="Allies")
-    server = create_mock_server(MockSeed(players=(player,)), enable_debug_panel=True)
+    server = server_factory(MockSeed(players=(player,)), enable_debug_panel=True)
+    client = await client_factory(server)
 
-    _, players_response = await server.app.asgi_client.get("/__debug__/players")
-    _, state_response = await server.app.asgi_client.get("/__debug__/state")
+    _, players_response = await client.get("/__debug__/players")
+    _, state_response = await client.get("/__debug__/state")
 
     assert players_response.status == 200
     assert "Test player" in players_response.text
@@ -112,14 +120,17 @@ async def test_debug_panel_renders_seeded_players_and_redacts_unique_ids() -> No
     assert "secret-unique-id" not in state_response.text
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 @pytest.mark.parametrize("action", ("edit-player", "remove-player", "move-team"))
-async def test_debug_actions_are_noop_feedback_flows(action: str) -> None:
+async def test_debug_actions_are_noop_feedback_flows(
+    action: str, server_factory: MockServerFactory, client_factory: MockClientFactory
+) -> None:
     player = PlayerSeed("player-1", "unique-1", "Test player")
-    server = create_mock_server(MockSeed(players=(player,)), enable_debug_panel=True)
+    server = server_factory(MockSeed(players=(player,)), enable_debug_panel=True)
+    client = await client_factory(server)
     before = server.debug.snapshot()
 
-    _, response = await server.app.asgi_client.post(f"/__debug__/actions/{action}")
+    _, response = await client.post(f"/__debug__/actions/{action}")
 
     assert response.status == 200
     assert "not implemented" in response.text
@@ -129,11 +140,12 @@ async def test_debug_actions_are_noop_feedback_flows(action: str) -> None:
     assert after.players[0].name == "Test player"
 
 
-@pytest.mark.anyio
-async def test_debug_add_player_creates_runtime_player() -> None:
-    server = create_mock_server(enable_debug_panel=True)
-
-    _, response = await server.app.asgi_client.post(
+@pytest.mark.asyncio
+async def test_debug_add_player_creates_runtime_player(
+    debug_server: MockTestServer,
+) -> None:
+    server = debug_server.server
+    _, response = await debug_server.client.post(
         "/__debug__/actions/add-player",
         data={
             "player_id": "76561198021283933",
@@ -159,12 +171,16 @@ async def test_debug_add_player_creates_runtime_player() -> None:
     assert snapshot.players[0].unique_id == "0x0110000103A3105D"
     assert snapshot.players[0].identity_kind == "steam"
 
+    _, players_response = await debug_server.client.get("/__debug__/players")
+    assert "Debug player" in players_response.text
 
-@pytest.mark.anyio
-async def test_debug_add_player_generates_steam_identity_and_bot_name() -> None:
-    server = create_mock_server(enable_debug_panel=True)
 
-    _, response = await server.app.asgi_client.post(
+@pytest.mark.asyncio
+async def test_debug_add_player_generates_steam_identity_and_bot_name(
+    debug_server: MockTestServer,
+) -> None:
+    server = debug_server.server
+    _, response = await debug_server.client.post(
         "/__debug__/actions/add-player",
         data={
             "identity_kind": "steam",
@@ -185,11 +201,12 @@ async def test_debug_add_player_generates_steam_identity_and_bot_name() -> None:
     assert player.name.count("BOT ") == 1
 
 
-@pytest.mark.anyio
-async def test_debug_add_player_generates_egs_identity_and_forces_one_bot_prefix() -> None:
-    server = create_mock_server(enable_debug_panel=True)
-
-    _, response = await server.app.asgi_client.post(
+@pytest.mark.asyncio
+async def test_debug_add_player_generates_egs_identity_and_forces_one_bot_prefix(
+    debug_server: MockTestServer,
+) -> None:
+    server = debug_server.server
+    _, response = await debug_server.client.post(
         "/__debug__/actions/add-player",
         data={
             "identity_kind": "egs",
@@ -208,12 +225,15 @@ async def test_debug_add_player_generates_egs_identity_and_forces_one_bot_prefix
     assert player.name == "BOT xX Quiet Fox #42"
 
 
-@pytest.mark.anyio
-async def test_debug_add_player_rejects_duplicate_player_ids() -> None:
+@pytest.mark.asyncio
+async def test_debug_add_player_rejects_duplicate_player_ids(
+    server_factory: MockServerFactory, client_factory: MockClientFactory
+) -> None:
     seed = MockSeed(players=(PlayerSeed("player-1", "unique-1", "Seeded player"),))
-    server = create_mock_server(seed, enable_debug_panel=True)
+    server = server_factory(seed, enable_debug_panel=True)
+    client = await client_factory(server)
 
-    _, response = await server.app.asgi_client.post(
+    _, response = await client.post(
         "/__debug__/actions/add-player",
         data={"player_id": "player-1", "name": "Duplicate player", "team": "North"},
     )
@@ -225,23 +245,30 @@ async def test_debug_add_player_rejects_duplicate_player_ids() -> None:
     assert snapshot.players[0].name == "Seeded player"
 
 
-def test_debug_controller_adds_runtime_players() -> None:
-    server = create_mock_server()
+def test_debug_controller_adds_runtime_players(
+    server_factory: MockServerFactory,
+) -> None:
+    server = server_factory()
 
-    server.debug.add_player(PlayerSeed("player-1", "unique-1", "Joined player", team="North"))
+    server.debug.add_player(
+        PlayerSeed("player-1", "unique-1", "Joined player", team="North")
+    )
 
     snapshot = server.debug.snapshot()
     assert len(snapshot.players) == 1
     assert snapshot.players[0].name == "Joined player"
 
 
-@pytest.mark.anyio
-async def test_request_inspector_uses_paths_without_query_data() -> None:
-    server = create_mock_server(enable_debug_panel=True)
-
-    _, debug_response = await server.app.asgi_client.get("/__debug__/players")
-    _, route_response = await server.app.asgi_client.get("/ServerAdmin/current?credential=private")
-    _, inspector_response = await server.app.asgi_client.get("/__debug__/requests")
+@pytest.mark.asyncio
+async def test_request_inspector_uses_paths_without_query_data(
+    debug_server: MockTestServer,
+) -> None:
+    server = debug_server.server
+    _, debug_response = await debug_server.client.get("/__debug__/players")
+    _, route_response = await debug_server.client.get(
+        "/ServerAdmin/current?credential=private"
+    )
+    _, inspector_response = await debug_server.client.get("/__debug__/requests")
 
     assert debug_response.status == 200
     assert route_response.status == 501
@@ -253,13 +280,23 @@ async def test_request_inspector_uses_paths_without_query_data() -> None:
     assert server.debug.snapshot().request_records[1].path == "/ServerAdmin/current"
 
 
-def test_seed_is_copied_into_independent_runtime_state() -> None:
+def test_seed_is_copied_into_independent_runtime_state(
+    server_factory: MockServerFactory,
+) -> None:
     seed = MockSeed(players=(PlayerSeed("player-1", "unique-1", "Test player"),))
-    first = create_mock_server(seed)
-    second = create_mock_server(seed)
+    first = server_factory(seed)
+    second = server_factory(seed)
 
     first_player = first.debug.snapshot().players[0]
     second_player = second.debug.snapshot().players[0]
 
     assert first_player is not second_player
     assert first_player == second_player
+
+    first_player.name = "Changed snapshot"
+    first.debug.add_player(PlayerSeed("player-2", "unique-2", "Joined player"))
+
+    assert first.debug.snapshot().players[0].name == "Test player"
+    assert len(first.debug.snapshot().players) == 2
+    assert second.debug.snapshot().players == (second_player,)
+    assert seed.players[0].name == "Test player"

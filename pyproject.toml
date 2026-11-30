@@ -71,3 +71,6 @@ skip-excluded-dirs = true
 
 [tool.pytest.ini_options]
 norecursedirs = ["tools"]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"

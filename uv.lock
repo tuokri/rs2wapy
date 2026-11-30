@@ -1818,6 +1818,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=9.0.2" },
+    { name = "pytest-asyncio", specifier = ">=1.3.0" },
     { name = "ruff", specifier = ">=0.16.9" },
     { name = "sanic-testing", specifier = ">=24.6.0" },
     { name = "ty", specifier = ">=0.0.107" },

@@ -69,6 +69,27 @@ uv run ruff check .
 uv run pytest
 ```
 
+## Test fixtures
+
+Tests use pytest-asyncio in strict mode with function-scoped event loops.
+`tests/conftest.py` provides `server_factory` for fresh seeded servers and
+`client_factory` for independently owned ASGI clients targeting those servers.
+The `mock_server` and `debug_server` fixtures return a typed server/client pair.
+Fixture teardown closes every client before unregistering only the apps it owns.
+A test-only protocol describes Sanic Testing's tuple-returning verbs, correcting
+their inherited HTTPX annotations without modifying the clients.
+
+The `clock` fixture provides callable, manually advanced monotonic time for
+deadline tests. `load_capture(fixture_set, capture_name)` loads normalized
+request/response evidence from the sibling API documentation without importing
+it or contacting a real server. Always choose the fixture set explicitly:
+capture names repeat across discovery runs.
+
+ASGI requests replay Sanic startup/shutdown listeners, so runtime state must
+remain factory-created rather than be reset in those listeners. Session tests
+make sequential requests using separate cookie jars. Native-server lifecycle
+and CLI checks are separate from this offline test harness.
+
 ## HTMX vendor update
 
 The debug panel vendors readable, unminified HTMX at
