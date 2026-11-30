@@ -34,10 +34,16 @@ helpers. Compatibility responses preserve the captured content types without
 a charset parameter, build-7258 Server header, and `Connection: Close`.
 Bodies use the normalized fixtures' UTF-8 convention. Minimal original markup
 preserves shared DOM IDs without redistributing RS2 assets or external fonts.
+The factory sets `KEEP_ALIVE=False` so native Sanic closes each connection
+instead of replacing the helper's Connection header with `keep-alive`.
+This applies to the debug panel as well and avoids waiting on idle browser
+connections during shutdown. Native transport tests cover response EOF and
+prompt shutdown after one SIGINT using isolated processes and owned sockets.
 
 The app-scoped not-found handler matches only the WebAdmin path boundary.
-Outside it, including `/__debug__/`, Sanic retains its default errors and
-response conventions. F03 will apply authentication before compatibility
+Outside it, including `/__debug__/`, Sanic retains its default error/response
+formats, but shares the server-wide disabled keep-alive. F03 will apply
+authentication before compatibility
 dispatch/errors; the current foundation does not yet emulate anonymous login
 fallback. XML helper availability does not register any additional routes.
 

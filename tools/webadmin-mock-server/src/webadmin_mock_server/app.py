@@ -193,6 +193,8 @@ def create_mock_server(
     state = MockState(seed or MockSeed())
     app = Sanic(app_name or f"rs2_webadmin_mock_{uuid4().hex}", configure_logging=False)
     app.config.ACCESS_LOG = True
+    # Native Sanic rewrites the Connection header from this setting.
+    app.config.KEEP_ALIVE = False
     app.ctx.mock_state = state
 
     @app.exception(NotFound)

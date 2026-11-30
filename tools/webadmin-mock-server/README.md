@@ -36,11 +36,16 @@ HTML/XML response helpers, redirects, and the `<request><messages>` CDATA
 envelope. Compatibility responses use the captured `text/html` or `text/xml`
 content type without an added charset, the build-7258 Server header, and
 `Connection: Close`. Bodies use the normalized evidence's UTF-8 convention.
+Native keep-alive is disabled for the entire mock, including the debug panel:
+each response actually closes its TCP connection. A response header alone is
+insufficient because Sanic rewrites it from its transport configuration.
+This also prevents idle browser connections from delaying Ctrl+C shutdown.
 Rendering escapes dynamic text and does not load RS2 assets or remote fonts.
 The page shell preserves common DOM IDs with minimal original markup/navigation,
 not a browser-perfect reproduction.
 
-The debug panel and non-WebAdmin errors retain their existing Sanic behavior.
+The debug panel and non-WebAdmin errors retain their existing Sanic response
+formats, apart from the server-wide close-after-response transport behavior.
 XML helpers do not enable any data or action endpoints on their own.
 
 ## Debug panel design
@@ -109,6 +114,8 @@ ASGI requests replay Sanic startup/shutdown listeners, so runtime state must
 remain factory-created rather than be reset in those listeners. Session tests
 make sequential requests using separate cookie jars. Native-server lifecycle
 and CLI checks are separate from this offline test harness.
+`tests/test_transport.py` checks real loopback connections and single-interrupt
+shutdown in isolated child processes without signalling the shared console.
 
 ## HTMX vendor update
 
