@@ -2,7 +2,10 @@ version: 2
 
 updates:
   - package-ecosystem: "uv"
-    directory: "/"
+    directories:
+      - "/"
+      - "tools/webadmin-api-docs"
+      - "tools/webadmin-mock-server"
     schedule:
       interval: "weekly"
 
