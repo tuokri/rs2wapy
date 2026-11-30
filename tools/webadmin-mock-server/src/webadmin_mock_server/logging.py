@@ -56,10 +56,17 @@ def _request_label(value: object) -> str:
         return "<unknown request>"
     method = method.encode("unicode_escape").decode("ascii")
     try:
-        path = urlsplit(target).path or "/"
+        url = urlsplit(target)
     except ValueError:
         return f"{method} <invalid URL>"
-    return f"{method} {path!r}"
+    target = (
+        url._replace(
+            netloc=url.netloc.rsplit("@", 1)[-1], query="", fragment=""
+        ).geturl()
+        or "/"
+    )
+    target = target.encode("unicode_escape").decode("ascii")
+    return f"{method} {target}"
 
 
 class _SanicAccessLogHandler(logging.Handler):
@@ -67,13 +74,15 @@ class _SanicAccessLogHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         """Emit one Sanic access record through the configured Loguru logger."""
+        host = getattr(record, "host", "-")
         request = _request_label(getattr(record, "request", "-"))
         status = getattr(record, "status", "-")
         byte_count = getattr(record, "byte", "-")
-        duration = str(getattr(record, "duration", "-")).strip()
+        duration = getattr(record, "duration", "-")
         logger.bind(log_source=record.name).log(
             record.levelname,
-            "{} | status={} | bytes={} | duration={}",
+            "sanic access | {} | {} | {} | {} bytes | {}",
+            host,
             request,
             status,
             byte_count,

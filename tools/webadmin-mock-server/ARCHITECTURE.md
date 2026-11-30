@@ -84,8 +84,11 @@ WebAdmin actor for the unauthenticated debug boundary.
 Access records bind the original standard logger name as `log_source`, rendered
 as `sanic.access` without the interception bridge's function/line. Other events
 keep their real caller location. The formatter retains exception tracebacks and
-quotes actor values; access labels discard host/user-info/query/fragment data
-and quote paths. Native lifecycle listeners log readiness/stopping/stopped once
+quotes actor values. Access messages retain Sanic's original pipe-delimited
+layout, client address, full URL origin/path, bytes suffix, and duration spacing;
+only the bridge source label is replaced. URL user-info/query/fragment data is
+still omitted and control characters are escaped. Native lifecycle listeners
+log readiness/stopping/stopped once
 per native lifetime, while ASGI's per-request listener cycles stay silent.
 
 ## Debug panel

@@ -88,9 +88,13 @@ Debug-panel actions are labelled as control-plane actions because the panel is
 outside WebAdmin authentication.
 
 Access entries use the distinct `sanic.access` source label, not the Loguru
-bridge's `logging:emit` location. They show method/path, status, response bytes,
-and duration. Host addresses, URL credentials, query strings, and fragments are
-omitted; paths and actor names are quoted to keep control characters on one line.
+bridge's `logging:emit` location. They show client address, request URL, status,
+response bytes, and duration using the original Sanic message layout:
+`sanic access | client address | METHOD full URL | status | N bytes | duration`.
+Only the misleading source prefix is replaced; client addresses, full URL
+origin/path, and Sanic's duration spacing are preserved. URL credentials,
+query strings, and fragments remain omitted, and control characters are escaped.
+Application actor names remain quoted.
 Passwords, tokens, cookies, and raw player identities are not included in events.
 
 Application events retain their actual caller location. Native lifecycle events

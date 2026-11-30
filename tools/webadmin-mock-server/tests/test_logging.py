@@ -59,14 +59,14 @@ def test_sanic_access_log_handler_renders_structured_access_data() -> None:
     messages: list[str] = []
     handler_id = logger.add(messages.append, format=_format_record, colorize=False)
     record = logging.LogRecord("sanic.access", logging.INFO, __file__, 1, "", (), None)
-    record.host = "127.0.0.1"
+    record.host = "127.0.0.1:50443"
     record.request = (
         "GET http://hidden-url-user:hidden-url-password@127.0.0.1:8081/"
         "__debug__/?token=hidden-query#hidden-fragment"
     )
     record.status = 200
     record.byte = 1234
-    record.duration = "3.4ms"
+    record.duration = " 3.4ms"
 
     try:
         _SanicAccessLogHandler().emit(record)
@@ -75,11 +75,11 @@ def test_sanic_access_log_handler_renders_structured_access_data() -> None:
 
     assert len(messages) == 1
     assert (
-        "| sanic.access - GET '/__debug__/' | status=200 | bytes=1234 | duration=3.4ms"
+        "| sanic.access - sanic access | 127.0.0.1:50443 | "
+        "GET http://127.0.0.1:8081/__debug__/ | 200 | 1234 bytes |  3.4ms"
         in messages[0]
     )
     assert "logging:emit" not in messages[0]
-    assert "127.0.0.1" not in messages[0]
     assert (
         "hidden-url-user" not in messages[0]
         and "hidden-url-password" not in messages[0]
