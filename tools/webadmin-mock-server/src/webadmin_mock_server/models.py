@@ -41,6 +41,7 @@ from sanic import Sanic
 from webadmin_mock_server.logging import logger
 
 PlayerIdentityKind = Literal["steam", "egs"]
+ChatTeam = Literal[-1, 0, 1]
 
 
 def _unique_id_identity(value: str) -> int | str:
@@ -66,6 +67,29 @@ DEFAULT_ADMIN = AdminSeed("mock-admin", "mock-password")
 
 
 @dataclass(frozen=True, slots=True)
+class ChatEvent:
+    """One immutable message; sender team and game-recipient audience are distinct."""
+
+    sender: str
+    text: str
+    team: ChatTeam = -1
+    team_only: bool = False
+    source: Literal["player", "webadmin"] = "player"
+
+    def __post_init__(self) -> None:
+        if self.team not in (-1, 0, 1):
+            raise ValueError("chat team must be -1, 0, or 1")
+        if self.team_only and self.team == -1:
+            raise ValueError("team chat requires team 0 or 1")
+        if not self.sender or not self.text:
+            raise ValueError("chat sender and text must not be empty")
+
+    @property
+    def audience(self) -> ChatTeam:
+        return self.team if self.team_only else -1
+
+
+@dataclass(frozen=True, slots=True)
 class SessionSeed:
     """Optional immutable session input for controlled test scenarios."""
 
@@ -88,6 +112,7 @@ class Session:
     token: str = field(repr=False)
     username: str | None = None
     remember_token: str | None = field(default=None, repr=False)
+    chat_cursor: int = 0
 
     @classmethod
     def from_seed(cls, seed: SessionSeed) -> Session:
@@ -264,6 +289,7 @@ class MockSeed:
     sessions: tuple[SessionSeed, ...] = ()
     current_game: CurrentGameSeed = CurrentGameSeed()
     teams: tuple[TeamSeed, ...] = (TeamSeed(0, "North"), TeamSeed(1, "South"))
+    chat_messages: tuple[ChatEvent, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +313,7 @@ class MockStateSnapshot:
     request_records: tuple[RequestRecord, ...]
     current_game: CurrentGameSeed = CurrentGameSeed()
     teams: tuple[TeamSeed, ...] = (TeamSeed(0, "North"), TeamSeed(1, "South"))
+    chat_messages: tuple[ChatEvent, ...] = ()
 
 
 class MockState:
@@ -304,6 +331,7 @@ class MockState:
         self.game_type = seed.game_type
         self.current_game = seed.current_game
         self.teams = seed.teams
+        self.chat_messages = list(seed.chat_messages)
         if len({team.index for team in self.teams}) != len(self.teams):
             raise ValueError("duplicate team indexes")
         self.players: dict[str, Player] = {}
@@ -411,7 +439,42 @@ class MockState:
             request_records=tuple(self.request_records),
             current_game=self.current_game,
             teams=self.teams,
+            chat_messages=tuple(self.chat_messages),
         )
+
+    def read_chat_messages(
+        self, session: Session, *, full_history: bool = False
+    ) -> tuple[ChatEvent, ...]:
+        start = 0 if full_history else session.chat_cursor
+        messages = tuple(self.chat_messages[start:])
+        session.chat_cursor = len(self.chat_messages)
+        return messages
+
+    def _append_chat_message(self, event: ChatEvent, *, actor: str | None) -> None:
+        self.chat_messages.append(event)
+        logger.bind(actor=actor).info(
+            "{}chat message added: audience={}, characters={}",
+            "control-plane " if actor is None else "",
+            event.audience,
+            len(event.text),
+        )
+
+    def add_chat_message(self, event: ChatEvent) -> None:
+        self._append_chat_message(event, actor=None)
+
+    def post_chat_message(
+        self, session: Session, text: str, team: ChatTeam = -1
+    ) -> None:
+        if session.username is None:
+            raise ValueError("chat sends require an authenticated administrator")
+        event = ChatEvent(
+            sender=session.username,
+            text=text,
+            team=team,
+            team_only=team != -1,
+            source="webadmin",
+        )
+        self._append_chat_message(event, actor=session.username)
 
     def record_request(
         self, path: str, method: str, status: int, started_at: float
@@ -508,6 +571,10 @@ class MockDebugController:
     def disconnect_player(self, account_id: str) -> None:
         """Disconnect a known account without deleting its identity or seeded stats."""
         self._state.disconnect_player(account_id)
+
+    def add_chat_message(self, event: ChatEvent) -> None:
+        """Inject one external message into the shared stream seen by WebAdmin sessions."""
+        self._state.add_chat_message(event)
 
 
 @dataclass(frozen=True, slots=True)

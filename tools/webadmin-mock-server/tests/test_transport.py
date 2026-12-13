@@ -158,6 +158,19 @@ def test_native_login_cookie_scope_and_logout(
                 assert len(current.headers.get_list("set-cookie")) == (
                     2 if remember == "1800" else 0
                 )
+                _, chat = client.post(
+                    "/ServerAdmin/current/chat/data",
+                    data={"ajax": "1", "message": "Native chat", "teamsay": "0"},
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert chat is not None and chat.status == 200
+                assert 'class="chatmessage"' in chat.text and "Native chat" in chat.text
+                assert chat.headers["connection"] == "close"
+                _, poll = client.get(
+                    "/ServerAdmin/current/chat/data",
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert poll is not None and poll.status == 200 and not poll.content
                 request, _ = client.get("/__debug__/")
                 assert request is not None and request.cookies.get("sessionid") is None
                 assert request.cookies.get("authcred") is None

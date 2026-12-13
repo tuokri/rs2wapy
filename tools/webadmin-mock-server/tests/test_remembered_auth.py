@@ -38,6 +38,7 @@ from mock_test_support import login
 from mock_test_support import login_token
 
 from webadmin_mock_server import AdminSeed
+from webadmin_mock_server import ChatEvent
 from webadmin_mock_server import MockSeed
 
 if TYPE_CHECKING:
@@ -147,6 +148,26 @@ async def test_missing_session_cookie_is_replaced_using_remembered_credentials(
     assert (
         following.status == 200 and len(following.headers.get_list("set-cookie")) == 2
     )
+
+
+@pytest.mark.asyncio
+async def test_remembered_replacement_session_gets_an_independent_chat_cursor(
+    server_factory: MockServerFactory, client_factory: MockClientFactory
+) -> None:
+    server = server_factory(
+        MockSeed(chat_messages=(ChatEvent("Player", "Remembered history"),))
+    )
+    client = await client_factory(server)
+    await login(client, remember="1800")
+    _, first = await client.get("/ServerAdmin/current/chat/data")
+    _, consumed = await client.get("/ServerAdmin/current/chat/data")
+    assert "Remembered history" in first.text and not consumed.content
+    client.cookies.delete("sessionid")
+
+    _, restored = await client.get("/ServerAdmin/current/chat/data")
+    _, next_poll = await client.get("/ServerAdmin/current/chat/data")
+    assert restored.status == 200 and "Remembered history" in restored.text
+    assert not next_poll.content
 
 
 @pytest.mark.asyncio

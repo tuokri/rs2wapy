@@ -34,6 +34,7 @@ from mock_test_support import login
 from mock_test_support import login_token
 
 from webadmin_mock_server import AdminSeed
+from webadmin_mock_server import ChatEvent
 from webadmin_mock_server import MockSeed
 from webadmin_mock_server import PlayerSeed
 from webadmin_mock_server.logging import _format_record
@@ -214,3 +215,44 @@ def test_player_add_event_reports_only_successful_control_plane_mutation(
     assert additions[0].record["extra"]["actor"] is None
     for value in (player.player_id, player.unique_id, player.name):
         assert value not in "".join(event_logs)
+
+
+@pytest.mark.asyncio
+async def test_chat_events_log_authoritative_actor_without_message_contents(
+    server_factory: MockServerFactory,
+    client_factory: MockClientFactory,
+    event_logs: list[LogMessage],
+) -> None:
+    server = server_factory(enable_debug_panel=True)
+    server.debug.add_chat_message(
+        ChatEvent("hidden-player-sender", "hidden-player-message")
+    )
+    client = await client_factory(server)
+    await login(client)
+    _, sent = await client.post(
+        "/ServerAdmin/current/chat/data",
+        headers={"X-Requested-With": "XMLHttpRequest"},
+        data={
+            "ajax": "1",
+            "message": "hidden-admin-message",
+            "teamsay": "1",
+            "__Submitter": "forged-actor",
+        },
+    )
+    assert sent.status == 200
+    _, poll = await client.get("/ServerAdmin/current/chat/data")
+    _, state = await client.get("/__debug__/state")
+    assert not poll.content
+
+    events = [entry for entry in event_logs if "chat message added" in entry]
+    assert len(events) == 2
+    assert [entry.record["extra"]["actor"] for entry in events] == [None, "mock-admin"]
+    output = "".join(event_logs) + str([entry.record["extra"] for entry in event_logs])
+    for value in (
+        "hidden-player-sender",
+        "hidden-player-message",
+        "hidden-admin-message",
+        "forged-actor",
+    ):
+        assert value not in output
+        assert value not in state.text

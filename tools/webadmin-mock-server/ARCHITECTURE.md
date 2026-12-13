@@ -40,13 +40,21 @@ their capture time, and independent factories do not share counters/state.
 Duplicate account keys and equivalent human UE3 IDs are rejected so parser
 identity cannot depend on display names or row positions.
 
+Chat history is a per-instance list of frozen `ChatEvent` values copied from
+`MockSeed.chat_messages`. Snapshots expose an immutable tuple; external events
+enter through `server.debug.add_chat_message(event)`. The HTTP and typed-control
+paths share the same append operation. Each mutable `Session` stores its own
+integer cursor into that stream, never a global last-read position.
+
 ## Compatibility boundary
 
 `/ServerAdmin/` implements plaintext login and authenticated-root redirects;
 `/ServerAdmin/logout` implements logout with the remembered/session-only
 distinction below. `/ServerAdmin/current` renders seeded game/rule and scoreboard
-reads; `/ServerAdmin/current/players` renders player-management reads. Compatibility
-routes use strict slash matching; `/ServerAdmin/current/` is not an alias for
+reads; `/ServerAdmin/current/players` renders player-management reads. Chat
+routes render the full console or incremental HTML fragments and accept
+authenticated POST sends. Compatibility routes use strict slash matching;
+`/ServerAdmin/current/` is not an alias for
 `/ServerAdmin/current`. Authenticated missing routes render the observed
 full-HTML `404` shape. An unimplemented mock route is not evidence that the
 production route is absent.
@@ -159,6 +167,31 @@ key matching because the WIP model name accessor expects `Player Name` while
 the captured heading is `Player name`; the mock must not alter the wire heading
 to conceal that unrelated client gap.
 
+## Chat reads and sends
+
+`chat.py` renders original `compat/chat.jinja` and `chat_messages.jinja`
+templates, preserving the documented form and `.chatmessage` selectors.
+Full-page reads start at the beginning of retained history; fragment reads
+start at the session's cursor. Both advance only that session after a valid
+request. Data-route POST sends append once then return unseen events, including
+the sent message. Invalid send teams do not append or advance the cursor.
+Empty submissions are reads, and query parameters alone never broadcast.
+
+The sender's team color is independent of audience. A human all-chat event
+can have team 0/1 without a team notice. WebAdmin all-chat is transparent;
+WebAdmin team chat has the target team color and `(Team)` marker. The sender
+for an HTTP send always comes from the authenticated session, not a submitted
+username. `audience` captures the game-recipient target without filtering the
+administrators' shared view. No actual game networking is involved.
+
+The browser's 259-character input constraint and 50-item retained DOM are not
+evidence of server truncation: the mock preserves message text and stream
+history, escaping both messages and sender text in Jinja. The minimal console
+offers native form submits and manual refresh without redistributing the
+bundled client assets. `chatRefresh` metadata remains present; automatic browser
+polling, notices/whispers and a chat debug UI are deferred. HTTP tests use the
+documented XHR header but do not claim an unverified missing-header denial.
+
 ## Logging boundary
 
 Successful authentication/logout events bind the actual authenticated username
@@ -208,5 +241,5 @@ move-team, and remove remain no-op draft controls.
 
 - browser-session `-1` credential cookies and SHA-1/MultiAdmin profiles;
 - stateful WebAdmin route behavior from `webadmin-api-docs/contract.yaml`;
-- control-plane player remove/connect/team operations;
+- control-plane player remove/team operations;
 - debug-panel write actions beyond add-player, bans, policies, chats, and session inspectors.

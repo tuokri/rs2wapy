@@ -37,6 +37,7 @@ from webadmin_mock_server.auth import authentication_cookies
 from webadmin_mock_server.auth import authentication_response
 from webadmin_mock_server.auth import get_session
 from webadmin_mock_server.auth import logout_response
+from webadmin_mock_server.chat import chat_response
 from webadmin_mock_server.current import current_response
 from webadmin_mock_server.current import players_response
 from webadmin_mock_server.generators import PlayerIdentityKind
@@ -270,6 +271,26 @@ def create_mock_server(
     async def current_players(request: Request) -> HTTPResponse:
         started_at = monotonic()
         return _record_response(request, players_response(request), started_at)
+
+    @app.route(
+        f"{WEBADMIN_BASE_PATH}current/chat",
+        methods=("GET", "POST"),
+        strict_slashes=True,
+    )
+    async def current_chat(request: Request) -> HTTPResponse:
+        started_at = monotonic()
+        return _record_response(request, chat_response(request), started_at)
+
+    @app.route(
+        f"{WEBADMIN_BASE_PATH}current/chat/data",
+        methods=("GET", "POST"),
+        strict_slashes=True,
+    )
+    async def current_chat_data(request: Request) -> HTTPResponse:
+        started_at = monotonic()
+        return _record_response(
+            request, chat_response(request, fragment=True), started_at
+        )
 
     if enable_debug_panel:
         app.static(

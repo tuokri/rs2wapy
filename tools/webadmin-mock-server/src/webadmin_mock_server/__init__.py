@@ -22,6 +22,7 @@
 
 from webadmin_mock_server.app import create_mock_server
 from webadmin_mock_server.models import AdminSeed
+from webadmin_mock_server.models import ChatEvent
 from webadmin_mock_server.models import CurrentGameSeed
 from webadmin_mock_server.models import MockSeed
 from webadmin_mock_server.models import MockServer
@@ -31,6 +32,7 @@ from webadmin_mock_server.models import TeamSeed
 
 __all__ = [
     "AdminSeed",
+    "ChatEvent",
     "CurrentGameSeed",
     "MockSeed",
     "MockServer",

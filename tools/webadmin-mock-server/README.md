@@ -27,8 +27,8 @@ uv run webadmin-mock-server --debug-panel --reload
 
 The root redirects to `/ServerAdmin/` with HTTP 302. The landing route supports
 plaintext login; Current and Players render seeded read-only data after
-authentication. Anonymous WebAdmin
-requests return the login page with HTTP 200,
+authentication, and Chat supports message sends and incremental reads.
+Anonymous WebAdmin requests return the login page with HTTP 200,
 including unknown routes. Authenticated missing routes render the legacy full
 HTML 404 shape, including the documented `/current/` trailing-slash error.
 This does not imply that every missing mock route is absent on the real server.
@@ -133,6 +133,58 @@ query/form fields, preserving blank/reverse semantics. Action menus reflect
 admin protection and seeded member/tracking flags; they do not execute actions.
 Direct action submissions remain explicit 501s. `/current/players/data` remains
 unimplemented (authenticated 404), rather than fabricating moderation results.
+
+## Chat
+
+`/ServerAdmin/current/chat` renders the chat history and the captured
+`#chatlog`/`#chatform` controls. `/ServerAdmin/current/chat/data` returns only
+HTML `.chatmessage` fragments, not JSON or XML. Both accept GET/POST reads;
+non-empty POST `message` fields send once, with `teamsay=-1` (everybody),
+`0` (North), or `1` (South). Missing/empty messages only read. An invalid
+send team returns a mock validation error (400) without appending or consuming
+messages. The `ajax` field does not change the full-page route into a fragment.
+Browser-like data requests use `X-Requested-With: XMLHttpRequest`; the mock
+does not invent a rejection response for a missing header.
+
+Each authenticated session has an independent cursor. A data poll returns
+unseen messages in insertion order, and its next poll is empty until a new
+message arrives. Full-page reads always display all retained history and
+advance that session's cursor too. A send returns the page/fragment containing
+its own message; sending the same message again to the other route creates
+another event, not an idempotent retry. Replacement sessions start with a fresh
+cursor; cookies and remembered-authentication behavior remain unchanged.
+
+Use immutable events as seed history or inject simulated player messages
+through the typed control plane:
+
+```python
+from webadmin_mock_server import ChatEvent
+from webadmin_mock_server import MockSeed
+from webadmin_mock_server import create_mock_server
+
+server = create_mock_server(
+    MockSeed(chat_messages=(ChatEvent("Player", "Hello", team=0),)),
+)
+server.debug.add_chat_message(ChatEvent("Player", "North only", team=0, team_only=True))
+history = server.debug.snapshot().chat_messages
+```
+
+`team` describes the sender's displayed team, independent of message audience:
+human all-chat retains the player's team color without a `(Team)` notice.
+Team chat includes the notice and team-name title. WebAdmin all-chat uses
+transparent color and the authenticated username; WebAdmin team sends carry
+the selected team color/notice. Every WebAdmin session sees both teams' events.
+`ChatEvent.audience` records the simulated game-recipient team (`-1` for all);
+the mock does not deliver messages to real game clients.
+
+Messages and senders are HTML-escaped. The form preserves `maxlength=259`,
+but unverified server-side truncation is not implemented. History has no
+invented 50-message server cap; that observed limit belongs to the old browser's
+DOM. The minimal original page supports form submits and manual Update
+refreshes, not the bundled polling JavaScript. No chat debug-panel UI, notices,
+whispers, gameplay simulation, or rate limiting is introduced in this slice.
+Message contents and player sender identities stay out of operational logs;
+WebAdmin sends log the authenticated actor and audience/character count.
 
 ## Authentication
 
