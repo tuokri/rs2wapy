@@ -35,7 +35,9 @@ def _sha256(path: Path) -> str:
 
 def test_vendored_htmx_matches_its_manifest() -> None:
     vendor_directory = STATIC_DIRECTORY / "debug" / "vendor" / "htmx"
-    manifest = tomllib.loads((vendor_directory / "MANIFEST.toml").read_text(encoding="utf-8"))
+    manifest = tomllib.loads(
+        (vendor_directory / "MANIFEST.toml").read_text(encoding="utf-8")
+    )
 
     assert manifest["version"] == "4.0.0"
     assert _sha256(vendor_directory / "htmx.js") == manifest["htmx_sha256"]

@@ -278,6 +278,115 @@ class TeamSeed:
 
 
 @dataclass(frozen=True, slots=True)
+class MapSeed:
+    """One WebAdmin map option within a game-type catalog."""
+
+    name: str
+    title: str
+
+    def __post_init__(self) -> None:
+        if not self.name.strip() or not self.title.strip():
+            raise ValueError("map name and title must not be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class GameTypeSeed:
+    """An immutable game type and its available map options."""
+
+    game_type: str
+    name: str
+    maps: tuple[MapSeed, ...]
+    default_map: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.game_type.strip() or not self.name.strip():
+            raise ValueError("game type and display name must not be empty")
+        if len({entry.name for entry in self.maps}) != len(self.maps):
+            raise ValueError("duplicate map name in game type catalog")
+        if self.default_map and self.default_map not in {
+            entry.name for entry in self.maps
+        }:
+            raise ValueError("default map is not in the game type catalog")
+
+
+DEFAULT_GAME_TYPES = (
+    GameTypeSeed(
+        "ROGame.ROGameInfoSkirmish",
+        "Skirmish",
+        (
+            MapSeed("VNSK-Compound", "Compound"),
+            MapSeed("VNSK-Firebase", "Firebase"),
+            MapSeed("VNSK-JungleCamp", "Jungle Camp"),
+            MapSeed("VNSK-Riverbed", "Riverbed"),
+            MapSeed("VNSK-Temple", "Temple"),
+        ),
+    ),
+    GameTypeSeed("GreenMenMod.GMGameInfoSkirmish", "Skirmish - GreenMenMod", ()),
+    GameTypeSeed(
+        "ROGame.ROGameInfoSupremacy",
+        "Supremacy",
+        (
+            MapSeed("VNSU-AnLaoValley", "An Lao Valley"),
+            MapSeed("VNSU-HueCity", "Hue City"),
+            MapSeed("VNSU-OperationForrest", "Operation Forrest"),
+            MapSeed("VNSU-QuangTri", "Quang Tri"),
+            MapSeed("VNSU-SongBe", "Song Be"),
+        ),
+    ),
+    GameTypeSeed(
+        "GreenMenMod.GMGameInfoSupremacy",
+        "Supremacy - GreenMenMod",
+        (MapSeed("GMSU-BeachParty2019", "Beach Party"),),
+    ),
+    GameTypeSeed(
+        "ROGame.ROGameInfoTerritories",
+        "Territories",
+        (
+            MapSeed("VNTE-ASau", "A Sau"),
+            MapSeed("VNTE-AnLaoValley", "An Lao Valley"),
+            MapSeed("VNTE-ApacheSnow", "Apache Snow"),
+            MapSeed("VNTE-BorderWatch", "Border Watch"),
+            MapSeed("VNTE-Compound", "Compound"),
+            MapSeed("VNTE-CuChi", "Cu Chi"),
+            MapSeed("VNTE-CuaViet", "Cua Viet"),
+            MapSeed("VNTE-DaNangAirBase", "Da Nang Airbase"),
+            MapSeed("VNTE-DemilitarizedZone", "Demilitarized Zone"),
+            MapSeed("VNTE-DongHa", "Dong Ha"),
+            MapSeed("VNTE-Firebase", "Firebase"),
+            MapSeed("VNTE-FirebaseGeorgina", "Firebase Georgina"),
+            MapSeed("VNTE-Highway14", "Highway 14"),
+            MapSeed("VNTE-Hill937", "Hill 937"),
+            MapSeed("VNTE-HueCity", "Hue City"),
+            MapSeed("VNTE-KheSanh", "Khe Sanh"),
+            MapSeed("VNTE-LongTan", "Long Tan"),
+            MapSeed("VNTE-Mekong", "Mekong"),
+            MapSeed("VNTE-NinhPhu", "Ninh Phu"),
+            MapSeed("VNTE-OperationForrest", "Operation Forrest"),
+            MapSeed("VNTE-QuangTri", "Quang Tri"),
+            MapSeed("VNTE-Resort", "Resort"),
+            MapSeed("VNTE-RungSac", "Rung Sac"),
+            MapSeed("VNTE-Saigon", "Saigon"),
+            MapSeed("VNTE-SongBe", "Song Be"),
+            MapSeed("VNTE-StatsFixerLevel", "Stats Fixer Level"),
+        ),
+        "VNTE-CuChi",
+    ),
+    GameTypeSeed(
+        "GreenMenMod.GMGameInfoTerritories",
+        "Territories - GreenMenMod",
+        (
+            MapSeed("GMTE-Backyard2019", "Backyard"),
+            MapSeed("GMTE-Christmas2018", "Green Army Christmas"),
+            MapSeed("GMTE-PoolParty2019", "Pool Party"),
+            MapSeed("GMTE-Sandbox2019", "Sandbox"),
+            MapSeed("GMTE-Thanksgiving2019", "Thanksgiving"),
+        ),
+        "GMTE-Christmas2018",
+    ),
+)
+
+
+@dataclass(frozen=True, slots=True)
 class MockSeed:
     """Immutable input snapshot used to initialize one mock server."""
 
@@ -290,6 +399,7 @@ class MockSeed:
     current_game: CurrentGameSeed = CurrentGameSeed()
     teams: tuple[TeamSeed, ...] = (TeamSeed(0, "North"), TeamSeed(1, "South"))
     chat_messages: tuple[ChatEvent, ...] = ()
+    game_types: tuple[GameTypeSeed, ...] = DEFAULT_GAME_TYPES
 
 
 @dataclass(frozen=True, slots=True)
@@ -314,6 +424,7 @@ class MockStateSnapshot:
     current_game: CurrentGameSeed = CurrentGameSeed()
     teams: tuple[TeamSeed, ...] = (TeamSeed(0, "North"), TeamSeed(1, "South"))
     chat_messages: tuple[ChatEvent, ...] = ()
+    game_types: tuple[GameTypeSeed, ...] = DEFAULT_GAME_TYPES
 
 
 class MockState:
@@ -332,6 +443,9 @@ class MockState:
         self.current_game = seed.current_game
         self.teams = seed.teams
         self.chat_messages = list(seed.chat_messages)
+        self.game_types = seed.game_types
+        if len({entry.game_type for entry in self.game_types}) != len(self.game_types):
+            raise ValueError("duplicate game type in catalog")
         if len({team.index for team in self.teams}) != len(self.teams):
             raise ValueError("duplicate team indexes")
         self.players: dict[str, Player] = {}
@@ -440,6 +554,7 @@ class MockState:
             current_game=self.current_game,
             teams=self.teams,
             chat_messages=tuple(self.chat_messages),
+            game_types=self.game_types,
         )
 
     def read_chat_messages(

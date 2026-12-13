@@ -17,14 +17,13 @@
 {# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,  #}
 {# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE  #}
 {# SOFTWARE.                                                                      #}
-
 {% extends "compat/base.jinja" %}
 {% block content %}
-<div id="content">
-  <p>
-    The <code>{{ endpoint_id }}</code> compatibility stub received
-    <code>{{ request_method }}</code>.
-  </p>
-  <p>This boilerplate does not emulate the route yet.</p>
-</div>
+    <div id="content">
+        <p>
+            The <code>{{ endpoint_id }}</code> compatibility stub received
+            <code>{{ request_method }}</code>.
+        </p>
+        <p>This boilerplate does not emulate the route yet.</p>
+    </div>
 {% endblock %}

@@ -54,6 +54,10 @@ distinction below. `/ServerAdmin/current` renders seeded game/rule and scoreboar
 reads; `/ServerAdmin/current/players` renders player-management reads. Chat
 routes render the full console or incremental HTML fragments and accept
 authenticated POST sends. Compatibility routes use strict slash matching;
+ `/ServerAdmin/current/change` renders the seeded game-type/map selection form,
+ and `/ServerAdmin/current/change/data` returns the corresponding option
+ fragment. Selection refreshes are read-only in this slice; travel remains an
+ explicit 501.
 `/ServerAdmin/current/` is not an alias for
 `/ServerAdmin/current`. Authenticated missing routes render the observed
 full-HTML `404` shape. An unimplemented mock route is not evidence that the
@@ -166,6 +170,21 @@ Root parser tests stub only Steam enrichment and use explicit client models for
 key matching because the WIP model name accessor expects `Player Name` while
 the captured heading is `Player name`; the mock must not alter the wire heading
 to conceal that unrelated client gap.
+
+## Change Map catalog reads
+
+`MapSeed` and `GameTypeSeed` provide frozen, per-server map catalogs. The
+server's canonical `game_type` and `map_name` identify its current selection;
+selection refreshes do not replace them. A catalog entry can declare a
+`default_map` used when switching to another game type, while a current map
+belonging to the active game type remains selected.
+
+The `/current/change` form and `/current/change/data` fragment preserve the
+`#gametype`, `#map`, `#mutators`, and `mutatorGroupCount` surfaces. Missing or
+empty game types produce an empty map selector. This slice starts from the
+verified no-mutator profile, so count is zero and the no-mutators message is
+rendered. `action=update` only refreshes the page; `action=change` remains an
+explicit 501 until travel is implemented.
 
 ## Chat reads and sends
 

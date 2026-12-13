@@ -1,0 +1,81 @@
+{# Copyright (c) 2026 Tuomo Kriikkula                                             #}
+{#                                                                                #}
+{# Permission is hereby granted, free of charge, to any person obtaining a copy   #}
+{# of this software and associated documentation files (the "Software"), to deal  #}
+{# in the Software without restriction, including without limitation the rights   #}
+{# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell      #}
+{# copies of the Software, and to permit persons to whom the Software is          #}
+{# furnished to do so, subject to the following conditions:                       #}
+{#                                                                                #}
+{# The above copyright notice and this permission notice shall be included in all #}
+{# copies or substantial portions of the Software.                                #}
+{#                                                                                #}
+{# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR     #}
+{# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,       #}
+{# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE    #}
+{# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER         #}
+{# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,  #}
+{# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE  #}
+{# SOFTWARE.                                                                      #}
+{% extends "compat/base.jinja" %}
+{% block content %}
+    <div id="content">
+        <form method="post" action="{{ webadmin_base_path }}current/change">
+            <fieldset>
+                <legend>Game and map</legend>
+                <dl>
+                    <dt><label for="gametype">Game type</label></dt>
+                    <dd>
+                        <select id="gametype" name="gametype">
+                            {% for entry in game_types %}
+                                <option value="{{ entry.game_type }}"
+                                        {% if selected_game_type and entry.game_type == selected_game_type.game_type %}
+                                        selected="selected"{% endif %}>{{ entry.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" name="action" value="update" id="btnupdate">update maps and mutators
+                        </button>
+                    </dd>
+                    <dt><label for="map">Map</label></dt>
+                    <dd>
+                        <select id="map" name="map">
+                            {% if selected_game_type %}
+                                {% for entry in selected_game_type.maps %}
+                                    <option value="{{ entry.name }}"
+                                            {% if selected_map and entry.name == selected_map.name %}
+                                            selected="selected"{% endif %}>{{ entry.name }} ({{ entry.title }})
+                                    </option>
+                                {% endfor %}
+                            {% endif %}
+                        </select>
+                    </dd>
+                </dl>
+            </fieldset>
+
+            <fieldset id="mutators">
+                <legend>Mutators</legend>
+                <span class="noMutatorsMsg">There are no mutators available for this gametype.</span>
+                <input type="hidden" name="mutatorGroupCount" value="0"/>
+            </fieldset>
+
+            <fieldset>
+                <legend>Miscellaneous</legend>
+                <dl>
+                    <dt><label for="urlextra">Additional URL variables</label></dt>
+                    <dd>
+                        <input type="text" id="urlextra" name="urlextra" size="80" value="{{ url_extra }}"/><br/>
+                        <p>Here you can add any other arguments to be placed on the game change URL. It will be added
+                            after the gametype and mutator elements.</p>
+                        <p>The following variables are not allowed: GamePassword, AdminPassword, Port, QueryPort</p>
+                    </dd>
+                </dl>
+            </fieldset>
+
+            <p>
+                <button type="submit" name="action" value="change" id="btnchange">Change game</button>
+            </p>
+        </form>
+        <script type="text/javascript">var pageUri = '/ServerAdmin/current/change';</script>
+        <script type="text/javascript" src="/images/current_change.js?gzip"></script>
+    </div>
+{% endblock %}

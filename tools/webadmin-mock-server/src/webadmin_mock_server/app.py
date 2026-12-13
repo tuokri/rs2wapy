@@ -37,6 +37,8 @@ from webadmin_mock_server.auth import authentication_cookies
 from webadmin_mock_server.auth import authentication_response
 from webadmin_mock_server.auth import get_session
 from webadmin_mock_server.auth import logout_response
+from webadmin_mock_server.change import change_data_response
+from webadmin_mock_server.change import change_response
 from webadmin_mock_server.chat import chat_response
 from webadmin_mock_server.current import current_response
 from webadmin_mock_server.current import players_response
@@ -229,6 +231,7 @@ def create_mock_server(
         if not is_webadmin_path(request.path):
             # Sanic's default-error fallback requires this None return to be synchronous.
             return None
+
         started_at = monotonic()
         response = render_page(
             "compat/error.jinja",
@@ -280,6 +283,24 @@ def create_mock_server(
     async def current_chat(request: Request) -> HTTPResponse:
         started_at = monotonic()
         return _record_response(request, chat_response(request), started_at)
+
+    @app.route(
+        f"{WEBADMIN_BASE_PATH}current/change",
+        methods=("GET", "POST"),
+        strict_slashes=True,
+    )
+    async def current_change(request: Request) -> HTTPResponse:
+        started_at = monotonic()
+        return _record_response(request, change_response(request), started_at)
+
+    @app.route(
+        f"{WEBADMIN_BASE_PATH}current/change/data",
+        methods=("GET", "POST"),
+        strict_slashes=True,
+    )
+    async def current_change_data(request: Request) -> HTTPResponse:
+        started_at = monotonic()
+        return _record_response(request, change_data_response(request), started_at)
 
     @app.route(
         f"{WEBADMIN_BASE_PATH}current/chat/data",

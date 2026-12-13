@@ -67,8 +67,17 @@ from webadmin_mock_server import TeamSeed
 seed = MockSeed(
     current_game=CurrentGameSeed(time_limit=2100, time_remaining=1500),
     players=(
-        PlayerSeed("player-1", "unique-1", "Example", team="North",
-                   role="RIFLEMAN", score=42, kills=4, deaths=2, kd_ratio=2.0),
+        PlayerSeed(
+            "player-1",
+            "unique-1",
+            "Example",
+            team="North",
+            role="RIFLEMAN",
+            score=42,
+            kills=4,
+            deaths=2,
+            kd_ratio=2.0,
+        ),
     ),
     teams=(TeamSeed(0, "North", score=10), TeamSeed(1, "South", attacking=False)),
 )
@@ -92,6 +101,37 @@ Scores, K/D ratios, and remaining time are explicit values, not calculated
 gameplay. No clock advancement changes them. Notes-save, campaign-reset, and
 other action submissions still return an explicit 501 without changing state.
 The preserved forms do not imply those writes are supported.
+
+## Change Map catalog
+
+Authenticated `/ServerAdmin/current/change` renders a seeded game-type and map
+catalog. `/ServerAdmin/current/change/data` returns the HTML map/mutator
+selection fragment. The seed includes the six verified game types and their
+captured no-workshop map inventory, but tests can replace the complete catalog:
+
+```python
+from webadmin_mock_server import GameTypeSeed, MapSeed, MockSeed
+
+seed = MockSeed(
+    game_type="Example.Game",
+    map_name="EX-MapA",
+    game_types=(
+        GameTypeSeed(
+            "Example.Game",
+            "Example Mode",
+            (MapSeed("EX-MapA", "Example A"), MapSeed("EX-MapB", "Example B")),
+            default_map="EX-MapA",
+        ),
+    ),
+)
+```
+
+GET and `action=update` reads preserve the legacy `#gametype`, `#map`,
+`#mutators`, and `mutatorGroupCount` controls. A missing or empty game type
+returns an empty map select and the count-zero no-mutator fragment. Selection
+refreshes do not mutate the running game or start travel. This slice uses the
+verified no-mutator profile; `action=change` remains an explicit 501 until
+travel behavior is implemented.
 
 ## Players and connections
 
