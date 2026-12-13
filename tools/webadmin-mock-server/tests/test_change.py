@@ -156,34 +156,41 @@ async def test_empty_game_type_returns_exact_empty_selector_shape(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "capture_name",
+    (
+        "change-update-skirmish",
+        "change-update-greenmen-skirmish",
+        "change-update-supremacy",
+        "change-update-greenmen-supremacy",
+        "change-update-territories",
+        "change-update-greenmen-territories",
+    ),
+)
 async def test_update_refreshes_page_without_starting_travel_or_mutating_state(
-    server_factory: MockServerFactory, client_factory: MockClientFactory
+    capture_name: str,
+    server_factory: MockServerFactory,
+    client_factory: MockClientFactory,
+    load_capture: CaptureLoader,
 ) -> None:
     server = server_factory(MockSeed(map_name="VNTE-CuChi"))
     client = await client_factory(server)
     await login(client)
     before = server.debug.snapshot()
+    evidence = load_capture("multiadmin-empty-state", capture_name)
     _, response = await client.post(
         "/ServerAdmin/current/change",
-        data={
-            "action": "update",
-            "gametype": "GreenMenMod.GMGameInfoTerritories",
-            "urlextra": "MaxPlayers=32",
-        },
+        data={**evidence.request["form"], "urlextra": "MaxPlayers=32"},
     )
     document = _document(response.text)
+    expected = _document(evidence.response)
 
-    assert response.status == 200
-    assert (
-        "GreenMenMod.GMGameInfoTerritories",
-        "Territories - GreenMenMod",
-        True,
-    ) in _options(document, "gametype")
-    assert (
-        "GMTE-Christmas2018",
-        "GMTE-Christmas2018 (Green Army Christmas)",
-        True,
-    ) in _options(document, "map")
+    assert response.status == evidence.status == 200
+    assert _options(document, "gametype") == _options(expected, "gametype")
+    assert _options(document, "map") == _options(expected, "map")
+    mutator_count = document.find(".//*[@name='mutatorGroupCount']")
+    assert mutator_count is not None
+    assert mutator_count.get("value") == "0"
     assert _element(document, "urlextra").get("value") == "MaxPlayers=32"
     after = replace(server.debug.snapshot(), request_records=before.request_records)
     assert after == before
